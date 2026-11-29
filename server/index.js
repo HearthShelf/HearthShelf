@@ -63,6 +63,7 @@ import { handleHosted } from './routes/hosted.js'
 import { handleApps } from './routes/apps.js'
 import { handleRuntime } from './routes/runtime.js'
 import { handleServiceAccounts } from './routes/serviceAccounts.js'
+import { handleDuplicates } from './routes/duplicates.js'
 import { handleAvatars } from './routes/avatars.js'
 import { handleNarrators } from './routes/narrators.js'
 import { handleParts } from './routes/parts.js'
@@ -153,6 +154,7 @@ function applyCors(req, res) {
 const ROUTES = [
   handleRuntime,
   handleServiceAccounts,
+  handleDuplicates,
   handleAvatars,
   handleNarrators,
   handleParts,

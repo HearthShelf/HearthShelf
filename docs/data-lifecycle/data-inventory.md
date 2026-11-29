@@ -99,6 +99,7 @@ From `server/db.js` (verified 2026-07-03). Scope legend: **U** = per-user
 | `hosted_config` | I | `server_secret`, `abs_admin_token` | Pairing identity - see "hosted caveat" below |
 | `hosted_user_keys` | per-(server, Clerk sub) | `abs_api_key` | Cache; safe to drop and re-mint |
 | `service_accounts` | I | - | ABS user ids tagged as machine accounts - ids change across ABS installs; must re-resolve after migration |
+| `hs_user_permissions` | U | - | HearthShelf-only grants an admin gave a user (e.g. `cleanDuplicates`). Policy: backed up, never exported or merged - a grant on one server is not trust on another |
 | `provisioning` | I | `root_password` | AIO onboarding state incl. service-root creds - invalid after an ABS restore replaces users (see playbook M2) |
 | `telemetry_config` | I | - | Opt-in flag + id |
 | `hardcover_accounts` | U | `token` | Per-user PAT |

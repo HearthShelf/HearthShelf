@@ -459,6 +459,21 @@ export const DATA_DOMAINS = [
     userRefs: [],
   },
   {
+    // HearthShelf-only grants (e.g. 'cleanDuplicates') an admin gave a user.
+    // Policy, not the user's own data: backed up, never exported or merged, since
+    // a grant made on one server says nothing about trust on another.
+    key: 'user-permissions',
+    tables: ['hs_user_permissions'],
+    files: null,
+    scope: 'user',
+    secretColumns: {},
+    backup: 'always',
+    userExport: false,
+    merge: 'skip',
+    itemRefs: [],
+    userRefs: 'key',
+  },
+  {
     key: 'provisioning',
     tables: ['provisioning'],
     files: null,

@@ -395,6 +395,20 @@ const SCHEMA = [
      ids_json    TEXT NOT NULL DEFAULT '[]',
      updated_at  INTEGER NOT NULL
    )`,
+  // HearthShelf's own per-user permissions, for jobs ABS's coarse flags cannot
+  // express. ABS's "delete" lets a user remove ANY book (and, with hard=1, its
+  // files); 'cleanDuplicates' only lets them remove an extra entry the server made
+  // for a folder that already has one, which HearthShelf then does with the service
+  // account. Admin/root hold every permission implicitly and never need a row.
+  // See server/lib/hsPermissions.js.
+  `CREATE TABLE IF NOT EXISTS hs_user_permissions (
+     server_id   TEXT NOT NULL DEFAULT 'local',
+     user_id     TEXT NOT NULL,
+     permission  TEXT NOT NULL,
+     granted_by  TEXT,
+     granted_at  INTEGER NOT NULL,
+     PRIMARY KEY (server_id, user_id, permission)
+   )`,
   // First-boot setup state (all-in-one image only). One row tracks whether the
   // bundled ABS has a root user yet (abs_initialized) and whether the admin has
   // finished HearthShelf's onboarding wizard (onboarded). On AIO the wizard
