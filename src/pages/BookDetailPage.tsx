@@ -32,6 +32,7 @@ import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ErrorState } from '@/components/common/ErrorState'
 import { QuestGiverAssessment } from '@/components/questgiver/QuestGiverAssessment'
 import { qgBookTarget } from '@/lib/questgiverAssessment'
+import { getHsDuplicates, hsDuplicateKeys } from '@/api/duplicates'
 
 type DetailTab = 'chapters' | 'tracks' | 'ebook' | 'files'
 
@@ -92,6 +93,14 @@ export function BookDetailPage() {
   const redirecting = useKeeperRedirect(itemId, bookPath)
   const duplicateIndex = useDuplicateIndex()
   const hasDuplicates = Boolean(itemId) && Object.values(duplicateIndex).includes(itemId as string)
+  // Shared with the cleanup notice; tells us whether HearthShelf lets this user clean up.
+  const { data: hsDuplicates } = useQuery({
+    queryKey: hsDuplicateKeys.list,
+    queryFn: () => getHsDuplicates(),
+    staleTime: 60 * 1000,
+    retry: false,
+    enabled: hasDuplicates,
+  })
   const { playItem, seek } = usePlayer()
   const progressById = useMediaProgress()
   const { markFinished, isPending: marking } = useMarkFinished()
@@ -219,13 +228,17 @@ export function BookDetailPage() {
         {title}
       </div>
 
-      {hasDuplicates && me?.permissions?.delete === true && (
+      {hasDuplicates && (hsDuplicates?.canCleanUp || me?.permissions?.delete === true) && (
         <div className="banner info">
           <Icon name="content_copy" />
           <span>
             Your server lists this book twice. HearthShelf shows it once and keeps your place.{' '}
-            {me.type === 'admin' || me.type === 'root' ? (
+            {me?.type === 'admin' || me?.type === 'root' ? (
               <Link className="lnk" to="/config/libraries">
+                Clean up duplicate entries
+              </Link>
+            ) : hsDuplicates?.canCleanUp ? (
+              <Link className="lnk" to="/library">
                 Clean up duplicate entries
               </Link>
             ) : (

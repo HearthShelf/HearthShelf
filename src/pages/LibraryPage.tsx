@@ -35,6 +35,7 @@ import { Dropdown, MItem } from '@/components/common/Dropdown'
 import { Icon } from '@/components/common/Icon'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ErrorState } from '@/components/common/ErrorState'
+import { DuplicateEntriesNotice } from '@/components/config/DuplicateEntriesNotice'
 import {
   LibraryFilterMenu,
   LibrarySortMenu,
@@ -483,6 +484,9 @@ export function LibraryPage() {
           />
         </form>
       )}
+
+      {/* Admins clean up under Server > Libraries; listeners an admin trusted with it do it here. */}
+      {!isAdmin && <DuplicateEntriesNotice />}
 
       <div className="qv-tabs">
         {TABS.map((tb) => (

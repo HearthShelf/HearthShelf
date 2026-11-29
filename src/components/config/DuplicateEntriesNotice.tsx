@@ -2,74 +2,168 @@ import { useState } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getAllLibraryItems, libraryKeys } from '@/api/libraries'
 import { getMe, meKeys } from '@/api/me'
+import {
+  HsRequestError,
+  getHsDuplicates,
+  hsDuplicateKeys,
+  runHsDuplicateCleanup,
+} from '@/api/duplicates'
 import type { ABSLibrary } from '@/api/types'
 import { useDuplicatesStore } from '@/store/duplicatesStore'
-import { cleanUpDuplicates, type DuplicateCleanupResult } from '@/lib/duplicates'
+import { cleanUpDuplicates } from '@/lib/duplicates'
 import { Icon } from '@/components/common/Icon'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 
-// "Duplicate entries found" for admins: books the server lists twice for one
-// folder. Clean up moves listening places to the copy that stays, then removes
-// the extra entries from the server's list. Files are never touched.
-export function DuplicateEntriesNotice({ libraries }: { libraries: ABSLibrary[] }) {
+interface ShownGroup {
+  id: string
+  title: string
+  author?: string
+  entries: number
+}
+
+interface Outcome {
+  removed: number
+  movedPlaces: number
+  kept: { title: string; reason: string }[]
+  failed: { title: string; reason: string }[]
+}
+
+const KEPT_REASON: Record<string, string> = {
+  'other-listener-progress':
+    "a listener's place is saved only on the extra entry and could not be moved yet. Try again later.",
+  'library-mismatch': 'the two entries are in different libraries, so they were left alone.',
+}
+
+// "Duplicate entries found": books the server lists twice for one folder.
+// Shown to anyone HearthShelf lets clean them up (admins, and listeners an
+// admin granted "Clean up duplicate books"). HearthShelf's server does the work
+// with its service account, so nobody needs the book server's delete permission.
+// Without a service account (slim image) an admin who can delete falls back to
+// cleaning up from the browser.
+export function DuplicateEntriesNotice({ libraries }: { libraries?: ABSLibrary[] }) {
   const qc = useQueryClient()
   const { data: me } = useQuery({ queryKey: meKeys.me, queryFn: getMe, staleTime: 60 * 1000 })
   const isAdmin = me?.type === 'admin' || me?.type === 'root'
-  const canClean = isAdmin && me?.permissions?.delete === true
+  const hs = useQuery({
+    queryKey: hsDuplicateKeys.list,
+    queryFn: () => getHsDuplicates(),
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+  const serverCan = hs.data?.available === true && hs.data.canCleanUp
+  const noServiceAccount = hs.data?.available === false || hs.isError
+  const absCanDelete = isAdmin && me?.permissions?.delete === true
+  // The old browser-side cleanup reads every user's progress, which only an
+  // admin can, and deletes as them, which needs the book server's delete.
+  const browserFallback = noServiceAccount && absCanDelete
 
-  const bookLibraries = libraries.filter((l) => l.mediaType !== 'podcast')
-  // Shares the cache with the Library page; loading it records the groups.
+  const bookLibraries = (libraries ?? []).filter((l) => l.mediaType !== 'podcast')
+  // Without the server's list, the browser's own library lists find the groups.
   const lists = useQueries({
     queries: bookLibraries.map((l) => ({
       queryKey: libraryKeys.allItems(l.id),
       queryFn: () => getAllLibraryItems(l.id),
       staleTime: 5 * 60 * 1000,
-      enabled: isAdmin,
+      enabled: noServiceAccount && isAdmin,
     })),
   })
   const groupsByLibrary = useDuplicatesStore((s) => s.groupsByLibrary)
-  const groups = bookLibraries.flatMap((l) => groupsByLibrary[l.id] ?? [])
-  const extra = groups.reduce((n, g) => n + g.duplicates.length, 0)
+  const localGroups = Object.values(groupsByLibrary).flat()
 
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<DuplicateCleanupResult | null>(null)
+  const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  if (!isAdmin) return null
-  if (!extra && !result) return null
+  const shown: ShownGroup[] = serverCan
+    ? (hs.data?.groups ?? []).map((g) => ({
+        id: g.keeper.id,
+        title: g.keeper.title,
+        entries: g.duplicates.length + 1,
+      }))
+    : localGroups.map((g) => ({
+        id: g.keeper.id,
+        title: g.keeper.media?.metadata?.title ?? 'Untitled',
+        author: g.keeper.media?.metadata?.authorName ?? undefined,
+        entries: g.duplicates.length + 1,
+      }))
+
+  // Only people who may clean up ever see this.
+  const allowed = serverCan || (noServiceAccount && (isAdmin || hs.data?.canCleanUp === true))
+  if (!allowed) return null
+  if (!shown.length && !outcome) return null
+  const canRun = serverCan || browserFallback
+
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: hsDuplicateKeys.list }),
+      qc.invalidateQueries({ queryKey: ['library-all-items'] }),
+      qc.invalidateQueries({ queryKey: meKeys.me }),
+      qc.invalidateQueries({ queryKey: meKeys.itemsInProgress }),
+      qc.invalidateQueries({ queryKey: ['personalized'] }),
+    ])
+
+  const runInBrowser = async (): Promise<Outcome> => {
+    // Work from a fresh list, never from what was on screen.
+    await Promise.all(lists.map((q) => q.refetch()))
+    const fresh = Object.values(useDuplicatesStore.getState().groupsByLibrary).flat()
+    const titleOf = (id: string) => {
+      const g = fresh.find((x) => x.keeper.id === id || x.duplicates.some((d) => d.id === id))
+      return g?.keeper.media?.metadata?.title ?? 'A book'
+    }
+    const res = await cleanUpDuplicates(fresh)
+    return {
+      removed: res.removed.length,
+      movedPlaces: 0,
+      kept: res.kept.map((k) => ({
+        title: titleOf(k.id),
+        reason:
+          k.reason === 'other-listener-progress'
+            ? "another listener's place is saved only on the extra entry. It moves over the next time they open HearthShelf. Then clean up again."
+            : (KEPT_REASON[k.reason] ?? 'it was left alone.'),
+      })),
+      failed: res.failed.map((id) => ({ title: titleOf(id), reason: 'Try again in a moment.' })),
+    }
+  }
 
   const run = async () => {
     setBusy(true)
     setError(null)
     try {
-      // Work from a fresh list, never from what was on screen.
-      await Promise.all(lists.map((q) => q.refetch()))
-      const fresh = bookLibraries.flatMap(
-        (l) => useDuplicatesStore.getState().groupsByLibrary[l.id] ?? [],
-      )
-      const res = await cleanUpDuplicates(fresh)
-      setResult(res)
-      await Promise.all([
-        ...bookLibraries.map((l) => qc.invalidateQueries({ queryKey: libraryKeys.allItems(l.id) })),
-        qc.invalidateQueries({ queryKey: meKeys.me }),
-        qc.invalidateQueries({ queryKey: meKeys.itemsInProgress }),
-        qc.invalidateQueries({ queryKey: ['personalized'] }),
-      ])
+      if (serverCan) {
+        try {
+          const res = await runHsDuplicateCleanup()
+          setOutcome({
+            removed: res.removed,
+            movedPlaces: res.movedPlaces,
+            kept: res.kept.map((k) => ({
+              title: k.title,
+              reason: KEPT_REASON[k.reason] ?? 'it was left alone.',
+            })),
+            failed: res.failed.map((f) => ({ title: f.title, reason: f.reason })),
+          })
+        } catch (e) {
+          if (e instanceof HsRequestError && e.code === 'no_service_account' && absCanDelete) {
+            setOutcome(await runInBrowser())
+          } else {
+            throw e
+          }
+        }
+      } else {
+        setOutcome(await runInBrowser())
+      }
+      await refresh()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Clean up did not finish.')
+      if (e instanceof HsRequestError && e.status === 403) {
+        setError('Your account is not allowed to clean up duplicate books.')
+      } else if (e instanceof HsRequestError && e.code === 'no_service_account') {
+        setError("HearthShelf's service account is missing, so it can't clean these up.")
+      } else {
+        setError('Clean up did not finish. Try again in a moment.')
+      }
     } finally {
       setBusy(false)
     }
-  }
-
-  const titleOf = (id: string) => {
-    for (const g of groups) {
-      if (g.keeper.id === id || g.duplicates.some((d) => d.id === id)) {
-        return g.keeper.media?.metadata?.title ?? 'A book'
-      }
-    }
-    return 'A book'
   }
 
   return (
@@ -78,17 +172,19 @@ export function DuplicateEntriesNotice({ libraries }: { libraries: ABSLibrary[] 
         <Icon name="content_copy" style={{ color: 'var(--accent)' }} />
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 600 }}>
-            {extra
-              ? `Duplicate entries found: ${groups.length} ${groups.length === 1 ? 'book is' : 'books are'} listed more than once`
+            {shown.length
+              ? `Duplicate entries found: ${shown.length} ${shown.length === 1 ? 'book is' : 'books are'} listed more than once`
               : 'Duplicate entries cleaned up'}
           </div>
-          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
-            Your server added the same folder twice. HearthShelf already shows each book once. Clean
-            up moves everyone's place to the copy that stays and removes the extra entries. Your
-            files are not touched.
-          </div>
+          {shown.length > 0 && (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
+              Your server added the same folder twice. HearthShelf already shows each book once.
+              Clean up moves everyone's place to the copy that stays and removes the extra entries.
+              Your files are not touched.
+            </div>
+          )}
         </div>
-        {extra > 0 && canClean && (
+        {shown.length > 0 && canRun && (
           <button
             className="btn-sm btn-primary"
             disabled={busy}
@@ -100,56 +196,57 @@ export function DuplicateEntriesNotice({ libraries }: { libraries: ABSLibrary[] 
         )}
       </div>
 
-      {extra > 0 && !canClean && (
+      {shown.length > 0 && !canRun && (
         <div className="be-warn">
-          <Icon name="info" /> Your account is not allowed to delete items, so it can't clean these
-          up.
+          <Icon name="info" />
+          <span>
+            Cleaning these up needs HearthShelf's service account, which comes with the all-in-one
+            install.{' '}
+            {isAdmin
+              ? 'You can also turn on Delete for your own account on the server.'
+              : 'Ask a server admin to clean them up.'}
+          </span>
         </div>
       )}
 
-      {extra > 0 && (
+      {shown.length > 0 && (
         <ul style={{ margin: '10px 0 0 34px', fontSize: 13, color: 'var(--text-muted)' }}>
-          {groups.slice(0, 8).map((g) => (
-            <li key={g.keeper.id}>
-              {g.keeper.media?.metadata?.title ?? 'Untitled'}
-              {g.keeper.media?.metadata?.authorName
-                ? ` - ${g.keeper.media.metadata.authorName}`
-                : ''}
-              {g.duplicates.length > 1 ? ` (${g.duplicates.length + 1} entries)` : ''}
+          {shown.slice(0, 8).map((g) => (
+            <li key={g.id}>
+              {g.title}
+              {g.author ? ` - ${g.author}` : ''}
+              {g.entries > 2 ? ` (${g.entries} entries)` : ''}
             </li>
           ))}
-          {groups.length > 8 && <li>and {groups.length - 8} more</li>}
+          {shown.length > 8 && <li>and {shown.length - 8} more</li>}
         </ul>
       )}
 
-      {result && (
+      {outcome && (
         <div style={{ fontSize: 13, marginTop: 10, lineHeight: 1.5 }}>
-          {result.removed.length > 0 && (
-            <div>
-              Removed {result.removed.length} extra{' '}
-              {result.removed.length === 1 ? 'entry' : 'entries'}.
-            </div>
-          )}
-          {result.kept.some((k) => k.reason === 'other-listener-progress') && (
-            <div className="be-warn">
+          <div>
+            {outcome.removed > 0
+              ? `Removed ${outcome.removed} extra ${outcome.removed === 1 ? 'entry' : 'entries'}.`
+              : 'Nothing was removed.'}
+            {outcome.movedPlaces > 0 &&
+              ` Moved ${outcome.movedPlaces} listening place${outcome.movedPlaces === 1 ? '' : 's'} to the copy that stays.`}
+          </div>
+          {outcome.kept.map((k, i) => (
+            <div className="be-warn" key={`k${i}`}>
               <Icon name="info" />
               <span>
-                Kept{' '}
-                {result.kept
-                  .filter((k) => k.reason === 'other-listener-progress')
-                  .map((k) => titleOf(k.id))
-                  .join(', ')}{' '}
-                for now: another listener's place is saved only on the extra entry. It moves over
-                the next time they open HearthShelf. Then clean up again.
+                Kept {k.title}: {k.reason}
               </span>
             </div>
-          )}
-          {result.failed.length > 0 && (
-            <div className="be-warn">
-              <Icon name="warning" /> {result.failed.length} could not be removed. Try again in a
-              moment.
+          ))}
+          {outcome.failed.map((f, i) => (
+            <div className="be-warn" key={`f${i}`}>
+              <Icon name="warning" />
+              <span>
+                Could not remove {f.title}. {f.reason}
+              </span>
             </div>
-          )}
+          ))}
         </div>
       )}
 
@@ -162,7 +259,7 @@ export function DuplicateEntriesNotice({ libraries }: { libraries: ABSLibrary[] 
       {confirming && (
         <ConfirmDialog
           title="Clean up duplicate entries?"
-          message="Each book keeps one entry. Listening places and bookmarks move to the entry that stays first. Only the extra entries are removed from the server's list - your files stay where they are."
+          message="Each book keeps one entry. Everyone's listening place and bookmarks move to the entry that stays first. Only the extra entries are removed from the server's list - your files stay where they are."
           confirmLabel="Clean up"
           onConfirm={() => void run()}
           onClose={() => setConfirming(false)}

@@ -7,6 +7,7 @@ import { fmtSessDate } from '@/lib/format'
 import { Icon } from '@/components/common/Icon'
 import { AvatarUpload } from '@/components/common/AvatarUpload'
 import { UserForm } from '@/components/config/UserForm'
+import { HearthShelfPermissions } from '@/components/config/HearthShelfPermissions'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { useToast } from '@/hooks/useToast'
 
@@ -128,6 +129,8 @@ export function ConfigUserDetail({ userId }: { userId: string }) {
           </div>
         </>
       )}
+
+      <HearthShelfPermissions user={user} />
 
       {editing && (
         <UserForm
