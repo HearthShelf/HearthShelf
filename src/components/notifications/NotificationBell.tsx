@@ -135,14 +135,18 @@ export function NotificationBell() {
     <div className="notification-bell" ref={rootRef}>
       <button
         type="button"
-        className={'ab-ico notification-bell-button' + (open ? ' on' : '')}
+        className={
+          'ab-ico notification-bell-button' + (open ? ' on' : unread > 0 ? ' ringing' : '')
+        }
         title="Notifications"
         aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={unread ? 'notifications_active' : 'notifications'} fill={unread > 0} />
-        {unread > 0 && <span>{unread > 99 ? '99+' : unread}</span>}
+        {unread > 0 && (
+          <span className="notification-bell-count">{unread > 99 ? '99+' : unread}</span>
+        )}
       </button>
       {open && (
         <div className="notification-tray" role="dialog" aria-label="Notifications">
