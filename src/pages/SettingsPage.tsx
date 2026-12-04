@@ -620,6 +620,11 @@ export function SettingsPage() {
                   'Rate a finished book',
                   'Ask how it was when you finish a book.',
                 )}
+                {typeRow(
+                  'seriesSuggest',
+                  'Series suggestions',
+                  'Offer to follow a series after you finish three of its books.',
+                )}
               </div>
 
               {np.types.release.enabled && (

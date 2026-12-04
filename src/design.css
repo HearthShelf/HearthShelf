@@ -1506,6 +1506,19 @@
 .up-following-count b {
   color: var(--text);
 }
+.up-heading-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.up-rec-row {
+  grid-template-columns: 44px minmax(0, 1fr) auto auto auto;
+}
+.up-rec-row .pill {
+  white-space: nowrap;
+}
 
 /* --- the spotlight hero --- */
 .up-spotlight {
@@ -2073,8 +2086,8 @@
   .up-page-heading {
     display: block;
   }
-  .up-following-count {
-    display: inline-block;
+  .up-heading-side {
+    justify-content: flex-start;
     margin-top: 14px;
   }
   .up-spotlight {
@@ -2652,13 +2665,28 @@
   animation: notification-bell-ring 12s ease-in-out 2s infinite;
 }
 @keyframes notification-bell-ring {
-  0% { transform: rotate(0); }
-  1.5% { transform: rotate(16deg); }
-  3% { transform: rotate(-14deg); }
-  4.5% { transform: rotate(10deg); }
-  6% { transform: rotate(-6deg); }
-  7.5% { transform: rotate(3deg); }
-  9%, 100% { transform: rotate(0); }
+  0% {
+    transform: rotate(0);
+  }
+  1.5% {
+    transform: rotate(16deg);
+  }
+  3% {
+    transform: rotate(-14deg);
+  }
+  4.5% {
+    transform: rotate(10deg);
+  }
+  6% {
+    transform: rotate(-6deg);
+  }
+  7.5% {
+    transform: rotate(3deg);
+  }
+  9%,
+  100% {
+    transform: rotate(0);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .notification-bell-button.ringing .ms {

@@ -16,6 +16,8 @@ import { fetchAudibleSeriesByAsin, fetchAudibleSeries, audibleKeys } from '@/api
 import { Icon } from '@/components/common/Icon'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ErrorState } from '@/components/common/ErrorState'
+import { SeriesRecommendations } from '@/components/requests/SeriesRecommendations'
+import { useSettingsStore } from '@/store/settingsStore'
 import {
   UpcomingDestinationModal,
   type UpcomingTarget,
@@ -323,6 +325,8 @@ export function UpcomingPage() {
     void hydrateDismissals()
   }, [hydrateDismissals])
   const dismiss = useDismissalsStore((st) => st.dismiss)
+  const hideUndated = useSettingsStore((st) => st.upcomingHideUndated)
+  const setSetting = useSettingsStore((st) => st.set)
   const all = subs ?? []
   const series = all.filter((s) => s.kind === 'series')
   const books = all.filter((s) => s.kind === 'book')
@@ -349,7 +353,9 @@ export function UpcomingPage() {
   const releases: Release[] = [
     ...books
       .filter((s) => !s.available)
-      .filter((s) => !(s.asin && ignoredAsins.some((a) => a.toLowerCase() === s.asin!.toLowerCase())))
+      .filter(
+        (s) => !(s.asin && ignoredAsins.some((a) => a.toLowerCase() === s.asin!.toLowerCase())),
+      )
       .map((s) => ({
         key: s.id,
         title: s.title,
@@ -385,7 +391,9 @@ export function UpcomingPage() {
   // The hero is the soonest release that actually has a date - an undated
   // follow can't fill a countdown, so it belongs in the list instead.
   const hero = releases.find((r) => releaseMs(r.dates) !== null)
-  const rest = releases.filter((r) => r !== hero)
+  // "Hide items with no date" drops the Date TBD rows; the hero is always dated.
+  const rest = releases.filter((r) => r !== hero && !(hideUndated && releaseMs(r.dates) === null))
+  const undatedCount = releases.filter((r) => releaseMs(r.dates) === null).length
 
   if (isLoading) return <LoadingSpinner />
   if (isError) {
@@ -409,8 +417,22 @@ export function UpcomingPage() {
           <p>The books you're waiting for, in the order they arrive.</p>
         </div>
         {all.length > 0 && (
-          <div className="up-following-count">
-            <b>{all.length}</b> book{all.length === 1 ? '' : 's'} &amp; series followed
+          <div className="up-heading-side">
+            <div className="up-following-count">
+              <b>{all.length}</b> book{all.length === 1 ? '' : 's'} &amp; series followed
+            </div>
+            {(undatedCount > 0 || hideUndated) && (
+              <button
+                type="button"
+                className={'pill' + (hideUndated ? ' on' : '')}
+                aria-pressed={hideUndated}
+                title="Leave out followed books that don't have a release date yet"
+                onClick={() => setSetting('upcomingHideUndated', !hideUndated)}
+              >
+                <Icon name={hideUndated ? 'visibility_off' : 'visibility'} /> Hide items with no
+                date
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -456,9 +478,7 @@ export function UpcomingPage() {
                       title={r.title}
                       author={r.author}
                       cover={r.cover}
-                      when={
-                        mon && day ? { top: mon, bottom: day } : { top: 'DATE', bottom: 'TBD' }
-                      }
+                      when={mon && day ? { top: mon, bottom: day } : { top: 'DATE', bottom: 'TBD' }}
                       onClick={() => setDest(toTarget(r))}
                       onIgnore={
                         r.asin
@@ -531,6 +551,8 @@ export function UpcomingPage() {
           )}
         </>
       )}
+
+      <SeriesRecommendations />
 
       {dest && <UpcomingDestinationModal item={dest} onClose={() => setDest(null)} />}
     </div>

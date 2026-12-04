@@ -14,7 +14,12 @@ import { findOwnedItemByAsin } from '@/api/libraries'
 import { setRating, ratingKeys, skipRatingPrompt } from '@/api/ratings'
 import { Icon } from '@/components/common/Icon'
 import { RatingPromptActions } from '@/components/notifications/RatingPromptActions'
-import { RATING_NOTIFICATION_KIND } from '@hearthshelf/core'
+import {
+  RATING_NOTIFICATION_KIND,
+  SERIES_SUGGEST_NOTIFICATION_KIND,
+  asSeriesSuggestion,
+} from '@hearthshelf/core'
+import { useAcceptSeriesSuggestion, useDismissSeriesSuggestion } from '@/hooks/useSeriesSuggestions'
 import { useSettingsStore } from '@/store/settingsStore'
 
 const QUERY_KEY = ['notifications'] as const
@@ -73,6 +78,11 @@ export function NotificationBell() {
   const notifyPrefs = useSettingsStore((state) => state.notifyPrefs)
   const setSetting = useSettingsStore((state) => state.set)
   const clearAll = useMutation({ mutationFn: deleteAllNotifications, onSuccess: refresh })
+  // Series suggestions are answered in place too. Either answer clears the row
+  // server-side (a follow or a decline both remove it), so no separate dismiss.
+  const acceptSuggestion = useAcceptSeriesSuggestion()
+  const declineSuggestion = useDismissSeriesSuggestion()
+  const suggestionBusy = acceptSuggestion.isPending || declineSuggestion.isPending
 
   // Save a rating from the tray, then clear the row: the question has been
   // answered, so leaving it behind would just be one more thing to dismiss. The
@@ -179,6 +189,10 @@ export function NotificationBell() {
                 // A rating prompt is answered in place, so clicking the row must
                 // not navigate away mid-answer - it only marks the row read.
                 const isRating = notification.kind === RATING_NOTIFICATION_KIND
+                const suggestion =
+                  notification.kind === SERIES_SUGGEST_NOTIFICATION_KIND
+                    ? asSeriesSuggestion(notification.data)
+                    : null
                 return (
                   <article
                     key={notification.id}
@@ -192,6 +206,16 @@ export function NotificationBell() {
                         }
                         return
                       }
+                      if (suggestion) {
+                        if (!notification.readAt) {
+                          void markNotificationRead(notification.id)
+                            .then(refresh)
+                            .catch(() => {})
+                        }
+                        setOpen(false)
+                        navigate(`/series/${encodeURIComponent(suggestion.absSeriesId)}`)
+                        return
+                      }
                       openNotification(notification)
                     }}
                   >
@@ -200,11 +224,13 @@ export function NotificationBell() {
                         name={
                           isRating
                             ? 'star'
-                            : notification.kind === 'club_invite'
-                              ? 'group_add'
-                              : notification.kind === 'release'
-                                ? 'new_releases'
-                                : 'notifications'
+                            : suggestion
+                              ? 'auto_stories'
+                              : notification.kind === 'club_invite'
+                                ? 'group_add'
+                                : notification.kind === 'release'
+                                  ? 'new_releases'
+                                  : 'notifications'
                         }
                       />
                     </span>
@@ -229,6 +255,31 @@ export function NotificationBell() {
                           }}
                           onStopAsking={() => stopAskingForRatings(notification)}
                         />
+                      ) : suggestion ? (
+                        <div className="notification-actions">
+                          <button
+                            type="button"
+                            className="pill on"
+                            disabled={suggestionBusy}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              acceptSuggestion.mutate(suggestion)
+                            }}
+                          >
+                            <Icon name="notifications" /> Yes, follow
+                          </button>
+                          <button
+                            type="button"
+                            className="pill"
+                            disabled={suggestionBusy}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              declineSuggestion.mutate(suggestion.absSeriesId)
+                            }}
+                          >
+                            No thanks
+                          </button>
+                        </div>
                       ) : pending ? (
                         <div className="notification-actions">
                           <button
@@ -272,7 +323,9 @@ export function NotificationBell() {
                       disabled={dismiss.isPending}
                       onClick={(event) => {
                         event.stopPropagation()
-                        dismiss.mutate(notification.id)
+                        // Closing a suggestion is a "no": it should not come back.
+                        if (suggestion) declineSuggestion.mutate(suggestion.absSeriesId)
+                        else dismiss.mutate(notification.id)
                       }}
                     >
                       <Icon name="close" />

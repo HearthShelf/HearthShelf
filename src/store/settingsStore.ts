@@ -135,6 +135,8 @@ export interface SettingsState {
   // When on, Search also looks up titles you don't own via the Audible catalog
   // and shows them in a "Not in your library" section.
   searchExternalSources: boolean
+  // Upcoming page: leave out followed books with no release date yet.
+  upcomingHideUndated: boolean
   // Per-provider toggles for the search-link icons on a book's detail page.
   externalLinkGoodreads: boolean
   externalLinkAudible: boolean
@@ -267,6 +269,7 @@ export const useSettingsStore = create<SettingsState>()(
       homeRecShelfCount: DEFAULT_REC_SHELF_COUNT,
       notifyPrefs: DEFAULT_NOTIFY_PREFS,
       searchExternalSources: true,
+      upcomingHideUndated: false,
       externalLinkGoodreads: true,
       externalLinkAudible: true,
       externalLinkHardcover: true,
