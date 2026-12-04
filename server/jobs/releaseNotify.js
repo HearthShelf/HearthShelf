@@ -8,7 +8,8 @@
 
 import { getServerId } from '../db.js'
 import { getUserSetting } from '../settings.js'
-import { absDbAvailable, getOwnedAsins, getUserEmail } from '../lib/absdb.js'
+import { absDbAvailable, getUserEmail } from '../lib/absdb.js'
+import { loadOwnedLookup } from '../lib/ownedLookup.js'
 import { getSeriesRoster, getSeriesRosterByAsin } from '../lib/seriesRosterStore.js'
 import {
   allSubscriptions,
@@ -89,7 +90,11 @@ export async function runReleaseNotify(logger) {
 
   // Library-owned ASIN set (best-effort; without the ABS db we can still do the
   // release-date / reminder alerts, just not "available in library").
-  const ownedAsins = (await absDbAvailable()) ? await getOwnedAsins() : new Set()
+  // Ownership is matched by ASIN, series-roster slot, or title + author - see
+  // lib/ownedLookup.js for why ASIN alone left owned books stuck as upcoming.
+  const owns = (await absDbAvailable())
+    ? await loadOwnedLookup()
+    : { hasAsin: () => false, has: () => false }
   const now = Date.now()
 
   // Cache per-user prefs + push tokens across that user's subscriptions.
@@ -184,7 +189,7 @@ export async function runReleaseNotify(logger) {
 
       // Book subscription: the awaited book itself.
       if (sub.kind === 'book' && sub.asin) {
-        const owned = ownedAsins.has(String(sub.asin).toLowerCase())
+        const owned = owns.has({ asin: sub.asin, title: sub.title, author: sub.author })
         // Persist availability the first time we see it owned (even if the alert
         // is off), so the app can reflect "available now".
         if (owned && !sub.available) {
@@ -224,10 +229,20 @@ export async function runReleaseNotify(logger) {
         const books = roster?.books ?? []
         const notified = { ...(sub.notified || {}) }
         let changed = false
+        // Ownership used to be ASIN-only, so books matched only by title or slot
+        // were never seen. The first pass with the wider matching records those
+        // quietly: they were already on the shelf, and announcing each as "New in
+        // your series" would be a burst of false news.
+        const catchUp = !notified.ownedByTitleSeeded
         for (const b of books) {
           if (!b.asin) continue
           const key = `book:${String(b.asin).toLowerCase()}`
-          const owned = ownedAsins.has(String(b.asin).toLowerCase())
+          const owned = owns.has({ asin: b.asin, title: b.title, author: b.author ?? sub.author })
+          if (catchUp && owned && !notified[key] && !owns.hasAsin(b.asin)) {
+            notified[key] = now
+            changed = true
+            continue
+          }
           if (owned && prefs.types.release.availableInLibrary && !notified[key]) {
             await deliver({
               userId: sub.userId,
@@ -244,6 +259,10 @@ export async function runReleaseNotify(logger) {
             notified[key] = now
             changed = true
           }
+        }
+        if (catchUp) {
+          notified.ownedByTitleSeeded = now
+          changed = true
         }
         if (changed) {
           await setSubscriptionNotified(sub.serverId ?? serverId, sub.userId, sub.id, notified)

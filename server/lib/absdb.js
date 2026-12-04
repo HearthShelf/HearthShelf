@@ -514,6 +514,46 @@ export async function getTopFinishedAuthorForUser(userId) {
   })
 }
 
+// Finished-book counts per series, for series-follow suggestions:
+// [{ userId, seriesId, name, finishedCount, author }]. Only series where the
+// user finished at least `minFinished` distinct books. Pass a userId for one
+// user, or null for every (non-guest, active) user. author is the first author
+// of any finished book in the series. [] on any failure.
+export async function getFinishedSeriesCounts(userId = null, minFinished = 3) {
+  const c = await ensureClient()
+  if (!c) return []
+  try {
+    const res = await c.execute({
+      sql: `SELECT mp.userId AS userId, s.id AS seriesId, s.name AS name,
+                   COUNT(DISTINCT b.id) AS n,
+                   MIN((SELECT a.name FROM authors a
+                          JOIN bookAuthors ba ON ba.authorId = a.id
+                         WHERE ba.bookId = b.id LIMIT 1)) AS author
+              FROM mediaProgresses mp
+              JOIN users u ON u.id = mp.userId
+              JOIN books b ON b.id = mp.mediaItemId
+              JOIN bookSeries bs ON bs.bookId = b.id
+              JOIN series s ON s.id = bs.seriesId
+             WHERE mp.isFinished = 1 AND mp.mediaItemType = 'book'
+               AND u.type != 'guest' AND u.isActive = 1
+               AND s.name IS NOT NULL AND s.name != ''
+               AND (? IS NULL OR mp.userId = ?)
+             GROUP BY mp.userId, s.id
+            HAVING COUNT(DISTINCT b.id) >= ?`,
+      args: [userId, userId, minFinished],
+    })
+    return res.rows.map((r) => ({
+      userId: String(r.userId),
+      seriesId: String(r.seriesId),
+      name: String(r.name),
+      finishedCount: Number(r.n) || 0,
+      author: r.author == null ? undefined : String(r.author),
+    }))
+  } catch {
+    return []
+  }
+}
+
 // The narrator the user has FINISHED the most books by, as { name, count } or
 // null. Narrators are a JSON string array on books.narrators (like books.genres),
 // so parse-and-count in JS - same shape as getFinishedGenresForUsers. A book with
@@ -1970,6 +2010,30 @@ export async function getOwnedBooksBySeries() {
     out.clear()
   }
   return out
+}
+
+// Every book in the library as { title, author, asin } - the owned side of a
+// title+author ownership match, for books whose library copy has no ASIN (or a
+// different edition's). author is the first author. [] on any failure.
+export async function getOwnedBookIdentities() {
+  const c = await ensureClient()
+  if (!c) return []
+  try {
+    const res = await c.execute(`
+      SELECT b.title AS title, b.asin AS asin,
+             (SELECT a.name FROM authors a
+                JOIN bookAuthors ba ON ba.authorId = a.id
+               WHERE ba.bookId = b.id LIMIT 1) AS author
+        FROM books b
+    `)
+    return res.rows.map((r) => ({
+      title: r.title == null ? '' : String(r.title),
+      author: r.author == null ? '' : String(r.author),
+      asin: r.asin == null ? '' : String(r.asin),
+    }))
+  } catch {
+    return []
+  }
 }
 
 // The set of all book ASINs held in the library (lowercased). Loaded once by the

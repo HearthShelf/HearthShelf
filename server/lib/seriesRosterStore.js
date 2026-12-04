@@ -214,3 +214,33 @@ export async function getSeriesRosterSummaries({ ignoredAsins = [], ownedBySerie
   }
   return out
 }
+
+// Lowercased ASINs of every roster book the library owns, by any signal (ASIN,
+// title or series slot - see stampOwned). This is what lets a follow of a book
+// whose library copy carries no ASIN still be recognised as arrived. Ownership
+// is re-stamped from `ownedBySeries` (absdb getOwnedBooksBySeries) when given,
+// as the series page does, rather than trusting flags from the last sweep.
+export async function getRosterOwnedAsins({ ownedBySeries = null } = {}) {
+  const out = new Set()
+  const serverId = await getServerId()
+  let rows
+  try {
+    const res = await db.execute({
+      sql: `SELECT series_id, name, series_asin, series_title, books_json, resolved_at
+              FROM series_roster WHERE server_id = ?`,
+      args: [serverId],
+    })
+    rows = res.rows
+  } catch {
+    return out
+  }
+  for (const row of rows) {
+    const roster = rowToRoster(row)
+    const owned = ownedBySeries?.get(roster.seriesId)
+    const stamped = owned?.length ? stampOwned(roster.books, owned, roster.name) : roster.books
+    for (const b of stamped) {
+      if (b?.owned && b.asin) out.add(String(b.asin).toLowerCase())
+    }
+  }
+  return out
+}
