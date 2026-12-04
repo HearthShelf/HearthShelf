@@ -14,6 +14,7 @@ import {
   deleteSubscription,
   savePushToken,
 } from '../lib/subscriptionsStore.js'
+import { onSeriesFollowed } from '../lib/seriesSuggestions.js'
 
 function newId() {
   // Cheap unique id; the client usually supplies its own, this is the fallback.
@@ -48,10 +49,7 @@ export async function handleSubscriptions(req, res, url, ctx) {
   if (p === '/hs/subscriptions' && req.method === 'GET') {
     const subscriptions = await listSubscriptions(serverId, userId)
     // Drop the internal `notified` field from the client-facing payload.
-    return (
-      json(res, 200, { subscriptions: subscriptions.map(({ notified, ...s }) => s) }),
-      true
-    )
+    return (json(res, 200, { subscriptions: subscriptions.map(({ notified, ...s }) => s) }), true)
   }
 
   // --- Create / upsert ---
@@ -91,6 +89,9 @@ export async function handleSubscriptions(req, res, url, ctx) {
       createdAt: Date.now(),
     }
     await saveSubscription(serverId, userId, sub)
+    if (kind === 'series') {
+      await onSeriesFollowed(serverId, userId, sub).catch(() => {})
+    }
     return (
       json(res, 200, {
         subscription: {

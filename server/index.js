@@ -70,6 +70,7 @@ import { handleParts } from './routes/parts.js'
 import { handleFinishedBooks } from './routes/finished-books.js'
 import { handleRatings } from './routes/ratings.js'
 import { handleRatingPrompts } from './routes/ratingPrompts.js'
+import { handleSeriesSuggestions } from './routes/seriesSuggestions.js'
 import { handleStats } from './routes/stats.js'
 import { handleCompletions } from './routes/completions.js'
 import { handleTelemetry } from './routes/telemetry.js'
@@ -174,6 +175,7 @@ const ROUTES = [
   handleFinishedBooks,
   handleRatings,
   handleRatingPrompts,
+  handleSeriesSuggestions,
   handleStats,
   handleCompletions,
   handleTelemetry,

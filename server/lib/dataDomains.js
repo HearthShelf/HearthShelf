@@ -266,6 +266,22 @@ export const DATA_DOMAINS = [
     userRefs: ['rating_prompt_skips.user_id'],
   },
   {
+    // Series-follow suggestion answers ("No thanks" + which were already sent to
+    // the tray). Backed up for the same reason as rating-prompt-skips: losing it
+    // re-suggests series the reader already declined. Not merged (ABS series ids
+    // differ across installs) and not exported (a suppression record).
+    key: 'series-suggestions',
+    tables: ['series_suggestions'],
+    files: null,
+    scope: 'server',
+    secretColumns: {},
+    backup: 'always',
+    userExport: false,
+    merge: 'skip',
+    itemRefs: [],
+    userRefs: ['series_suggestions.user_id'],
+  },
+  {
     key: 'book-completions',
     tables: ['book_completions'],
     files: null,

@@ -788,6 +788,20 @@ const SCHEMA = [
      PRIMARY KEY (server_id, user_id, item_key)
    )`,
 
+  // Series-follow suggestions ("You seem to like X - follow it?"). One row per
+  // (user, ABS series) once the series has been offered in the tray
+  // (notified_at) or declined (dismissed_at). A declined series is never
+  // suggested again; a notified one is never re-sent to the tray, though it
+  // stays on the Following page's Recommendations until answered.
+  `CREATE TABLE IF NOT EXISTS series_suggestions (
+     server_id     TEXT NOT NULL DEFAULT 'local',
+     user_id       TEXT NOT NULL,
+     series_id     TEXT NOT NULL,          -- ABS series id
+     notified_at   INTEGER,                -- ms epoch, tray notification sent
+     dismissed_at  INTEGER,                -- ms epoch, reader said no
+     PRIMARY KEY (server_id, user_id, series_id)
+   )`,
+
   // Durable per-user achievement unlocks. HS owns this - ABS has no concept of
   // achievements, and an unlock's timestamp is a fact only HS records. The
   // definitions live in code (lib/achievements/registry.js); these rows are just

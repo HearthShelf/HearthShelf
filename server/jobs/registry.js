@@ -6,6 +6,7 @@ import { runSeriesRoster } from './seriesRoster.js'
 import { runReleaseNotify } from './releaseNotify.js'
 import { runStatsSnapshot } from './statsSnapshot.js'
 import { runRatingPrompt } from './ratingPrompt.js'
+import { runSeriesSuggest } from './seriesSuggest.js'
 import { runAbsFinishBackfill } from './absFinishBackfill.js'
 import { runQueueRecompute } from './queueRecompute.js'
 import { runClubAutoAdvance } from './clubAutoAdvance.js'
@@ -47,6 +48,14 @@ export const JOBS = [
     // heavy to repeat 24x a day for one cheap signal.
     defaultIntervalMs: HOUR_MS,
     run: runRatingPrompt,
+  },
+  {
+    id: 'series-suggest',
+    name: 'Series follow suggestions',
+    description:
+      "Offers to follow a series once you've finished three or more books in it, so you hear when the next one comes out. Sends at most one suggestion a day; the rest wait under Recommendations on the Following page.",
+    defaultIntervalMs: DAY_MS,
+    run: runSeriesSuggest,
   },
   {
     id: 'stats-snapshot',
