@@ -2012,24 +2012,50 @@ export async function getOwnedBooksBySeries() {
   return out
 }
 
-// Every book in the library as { title, author, asin } - the owned side of a
-// title+author ownership match, for books whose library copy has no ASIN (or a
-// different edition's). author is the first author. [] on any failure.
+// ABS stores timestamps as text like "2026-11-24 15:12:51.821 +00:00". Parse that
+// shape explicitly rather than trusting Date.parse's leniency. null if unreadable.
+export function absTimestampMs(v) {
+  if (v == null) return null
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  const s = String(v).trim()
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*(Z|[+-]\d{2}:?\d{2})?$/.exec(s)
+  const iso = m ? `${m[1]}T${m[2]}${m[3] ? (m[3] === 'Z' ? 'Z' : m[3].replace(/^([+-]\d{2})(\d{2})$/, '$1:$2')) : 'Z'}` : s
+  const n = Date.parse(iso)
+  return Number.isFinite(n) ? n : null
+}
+
+// Every book in the library as { title, author, asin, addedAt } - the owned side
+// of a title+author ownership match, for books whose library copy has no ASIN (or
+// a different edition's). author is the first author. addedAt (ms) is when the
+// library first held it (earliest item), so "now in your library" alerts can
+// tell a real arrival from a book that only just started MATCHING. [] on failure.
 export async function getOwnedBookIdentities() {
   const c = await ensureClient()
   if (!c) return []
   try {
     const res = await c.execute(`
-      SELECT b.title AS title, b.asin AS asin,
+      SELECT b.id AS id, b.title AS title, b.asin AS asin,
              (SELECT a.name FROM authors a
                 JOIN bookAuthors ba ON ba.authorId = a.id
                WHERE ba.bookId = b.id LIMIT 1) AS author
         FROM books b
     `)
+    // Added dates in their own query: if it fails, ownership still works and the
+    // dates read as unknown (which only ever makes alerts quieter).
+    const added = new Map()
+    try {
+      const dates = await c.execute(
+        `SELECT mediaId, MIN(createdAt) AS addedAt FROM libraryItems GROUP BY mediaId`,
+      )
+      for (const r of dates.rows) added.set(String(r.mediaId), absTimestampMs(r.addedAt))
+    } catch {
+      // older or partial schema: no dates
+    }
     return res.rows.map((r) => ({
       title: r.title == null ? '' : String(r.title),
       author: r.author == null ? '' : String(r.author),
       asin: r.asin == null ? '' : String(r.asin),
+      addedAt: added.get(String(r.id)) ?? null,
     }))
   } catch {
     return []

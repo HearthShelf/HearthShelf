@@ -28,6 +28,29 @@ import { notifyPrefsFor, shouldNotify } from '../lib/notificationPrefs.js'
 const APP_ORIGIN = (process.env.HS_APP_ORIGIN || 'https://app.hearthshelf.com').replace(/\/$/, '')
 
 const DAY = 86_400_000
+
+// "Now in your library" is news only when the book actually ARRIVED recently.
+// Ownership matching gets smarter over time (ASIN, then series slots, then
+// title + author), and each improvement suddenly "finds" books that were on the
+// shelf for months. Announcing those sent every reader one email per old book
+// (Dec 2026). So an availability alert also needs the library to have gained
+// the book within this window, and not before the reader followed it.
+const ARRIVAL_WINDOW_MS = 7 * DAY
+
+// The most email (and, separately, push) alerts one reader gets from one run.
+// Anything past it is folded into a single summary, so whatever the next
+// unforeseen bulk change is, it costs a reader one extra message, not dozens.
+const PER_RUN_LIMIT = 3
+
+/** Did the library gain this book recently enough to announce it? */
+export function isFreshArrival(addedAt, followedAt, now) {
+  if (addedAt == null) return false // only a dateless match: no evidence it is new
+  if (addedAt < now - ARRIVAL_WINDOW_MS) return false
+  // Already on the shelf when they followed it: nothing arrived for them.
+  if (followedAt && addedAt < followedAt - DAY) return false
+  return true
+}
+
 function releaseMs(sub) {
   const raw = sub.publicationDatetime || sub.releaseDate
   if (!raw) return null
@@ -41,11 +64,12 @@ function daysUntil(sub, now) {
 }
 
 // Decide which one-shot alert (if any) a book subscription should fire now.
-// Returns { signal, title, body } or null. `owned` = the book is in ABS.
-function decideBookPush(sub, prefs, owned, now) {
+// Returns { signal, title, body } or null. `owned` = the book is in ABS;
+// `fresh` = it arrived recently (see isFreshArrival).
+export function decideBookPush(sub, prefs, owned, now, fresh = true) {
   const notified = sub.notified || {}
   // 1) Available in library - the strongest signal, supersedes the others.
-  if (owned && prefs.types.release.availableInLibrary && !notified.available) {
+  if (owned && fresh && prefs.types.release.availableInLibrary && !notified.available) {
     return {
       signal: 'available',
       title: 'Ready to listen',
@@ -94,7 +118,7 @@ export async function runReleaseNotify(logger) {
   // lib/ownedLookup.js for why ASIN alone left owned books stuck as upcoming.
   const owns = (await absDbAvailable())
     ? await loadOwnedLookup()
-    : { hasAsin: () => false, has: () => false }
+    : { hasAsin: () => false, has: () => false, addedAt: () => null }
   const now = Date.now()
 
   // Cache per-user prefs + push tokens across that user's subscriptions.
@@ -117,7 +141,18 @@ export async function runReleaseNotify(logger) {
   let pushed = 0
   let inboxed = 0
   let emailed = 0
+  let quiet = 0
   const invalidTokens = new Set()
+  // Per reader, this run: how many emails/pushes went out, and what was held
+  // back past PER_RUN_LIMIT for the closing summary.
+  const emailsSent = new Map()
+  const pushesSent = new Map()
+  const heldEmail = new Map()
+  const heldPush = new Map()
+  const hold = (map, userId, entry) => {
+    if (!map.has(userId)) map.set(userId, [])
+    map.get(userId).push(entry)
+  }
 
   const deliver = async ({
     userId,
@@ -146,7 +181,10 @@ export async function runReleaseNotify(logger) {
     // phone, which the old combined notifyInApp flag made impossible.
     if (shouldNotify(prefs, 'release', 'push')) {
       const tokens = await getTokens(userId)
-      if (tokens.length) {
+      if (tokens.length && (pushesSent.get(userId) ?? 0) >= PER_RUN_LIMIT) {
+        hold(heldPush, userId, { title, body, bookTitle })
+      } else if (tokens.length) {
+        pushesSent.set(userId, (pushesSent.get(userId) ?? 0) + 1)
         const { sent, invalidTokens: bad } = await sendPushMessages(
           tokens.map((token) => ({
             to: token.token,
@@ -160,7 +198,10 @@ export async function runReleaseNotify(logger) {
         bad.forEach((token) => invalidTokens.add(token))
       }
     }
-    if (shouldNotify(prefs, 'release', 'email')) {
+    if (shouldNotify(prefs, 'release', 'email') && (emailsSent.get(userId) ?? 0) >= PER_RUN_LIMIT) {
+      hold(heldEmail, userId, { title, body, bookTitle })
+    } else if (shouldNotify(prefs, 'release', 'email')) {
+      emailsSent.set(userId, (emailsSent.get(userId) ?? 0) + 1)
       const to = await getEmail(userId)
       const href = asin
         ? `${APP_ORIGIN}/upcoming/${encodeURIComponent(asin)}`
@@ -196,7 +237,22 @@ export async function runReleaseNotify(logger) {
           await markSubscriptionAvailable(serverId, sub.userId, sub.id, now)
           sub.available = true
         }
-        const decision = decideBookPush(sub, prefs, owned, now)
+        const fresh =
+          owned &&
+          isFreshArrival(
+            owns.addedAt({ asin: sub.asin, title: sub.title, author: sub.author }),
+            sub.createdAt,
+            now,
+          )
+        // Owned but not a recent arrival: the book was already on the shelf and
+        // only now MATCHES. Record it as announced so it never fires, silently.
+        if (owned && !fresh && !(sub.notified || {}).available) {
+          const notified = { ...(sub.notified || {}), available: now, availableQuiet: true }
+          await setSubscriptionNotified(sub.serverId ?? serverId, sub.userId, sub.id, notified)
+          sub.notified = notified
+          quiet += 1
+        }
+        const decision = decideBookPush(sub, prefs, owned, now, fresh)
         if (decision) {
           await deliver({
             userId: sub.userId,
@@ -243,6 +299,21 @@ export async function runReleaseNotify(logger) {
             changed = true
             continue
           }
+          // Same rule as single books: announce only a real, recent arrival.
+          if (
+            owned &&
+            !notified[key] &&
+            !isFreshArrival(
+              owns.addedAt({ asin: b.asin, title: b.title, author: b.author ?? sub.author }),
+              sub.createdAt,
+              now,
+            )
+          ) {
+            notified[key] = now
+            changed = true
+            quiet += 1
+            continue
+          }
           if (owned && prefs.types.release.availableInLibrary && !notified[key]) {
             await deliver({
               userId: sub.userId,
@@ -274,6 +345,55 @@ export async function runReleaseNotify(logger) {
     }
   }
 
+  // One summary per reader for whatever went past the per-run limit.
+  const listOf = (held) => {
+    const names = held.map((h) => h.bookTitle).filter(Boolean)
+    const shown = names.slice(0, 8).join(', ')
+    return names.length > 8 ? `${shown} and ${names.length - 8} more` : shown
+  }
+  for (const [userId, held] of heldEmail) {
+    try {
+      const to = await getEmail(userId)
+      const title = `${held.length} more book updates`
+      const body = `Also new for you: ${listOf(held)}.`
+      const result = await sendTransactionalEmail({
+        to,
+        subject: title,
+        ...renderEmail({
+          title,
+          body,
+          notificationType: 'release',
+          actionUrl: `${APP_ORIGIN}/upcoming`,
+          actionLabel: 'See them all',
+        }),
+      })
+      if (result.sent) emailed += 1
+    } catch (err) {
+      logger.warn(`summary email for ${userId}: ${String(err?.message ?? err)}`)
+    }
+  }
+  for (const [userId, held] of heldPush) {
+    try {
+      const tokens = await getTokens(userId)
+      if (!tokens.length) continue
+      const { sent, invalidTokens: bad } = await sendPushMessages(
+        tokens.map((token) => ({
+          to: token.token,
+          title: `${held.length} more book updates`,
+          body: listOf(held),
+          channelId: 'releases',
+          data: { kind: 'release', signal: 'summary' },
+        })),
+      )
+      pushed += sent
+      bad.forEach((token) => invalidTokens.add(token))
+    } catch (err) {
+      logger.warn(`summary push for ${userId}: ${String(err?.message ?? err)}`)
+    }
+  }
+  const heldCount = [...heldEmail.values()].reduce((n, h) => n + h.length, 0)
+  if (heldCount) logger.warn(`${heldCount} email alert(s) past the per-run limit were sent as summaries`)
+
   // Prune tokens Expo rejected as no-longer-registered.
   for (const tok of invalidTokens) {
     try {
@@ -283,5 +403,5 @@ export async function runReleaseNotify(logger) {
     }
   }
 
-  return `Checked ${subs.length} subscriptions; inbox ${inboxed}, email ${emailed}, push ${pushed}`
+  return `Checked ${subs.length} subscriptions; inbox ${inboxed}, email ${emailed}, push ${pushed}, recorded quietly ${quiet} (already on the shelf)`
 }
