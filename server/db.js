@@ -845,7 +845,9 @@ const SCHEMA = [
      publication_datetime TEXT,               -- ISO 8601
      available     INTEGER NOT NULL DEFAULT 0,-- 1 once the book is owned in ABS
      available_at  INTEGER,                   -- ms epoch when it landed, else null
+     auto_queue    INTEGER NOT NULL DEFAULT 0,-- 1 = queue it on arrival, not just notify
      notified_json TEXT,                      -- JSON: which push signals already fired
+                                              -- and which books were auto-queued
      created_at    INTEGER NOT NULL,
      PRIMARY KEY (server_id, user_id, id)
    )`,
@@ -985,6 +987,10 @@ const MIGRATIONS = [
   // current book has finished it. Ships OFF so an existing club's timeline never
   // advances without its owner asking for it. See server/jobs/clubAutoAdvance.js.
   `ALTER TABLE clubs ADD COLUMN auto_advance INTEGER NOT NULL DEFAULT 0`,
+  // Follow policy: put the book in the user's up-next queue when it lands in
+  // ABS, instead of only telling them. Ships OFF, so every existing follow keeps
+  // notifying exactly as it did. See server/jobs/releaseNotify.js.
+  `ALTER TABLE subscriptions ADD COLUMN auto_queue INTEGER NOT NULL DEFAULT 0`,
 ]
 
 // One-time data backfills that must run AFTER their ALTERs land. Each is
@@ -999,6 +1005,13 @@ const BACKFILLS = [
   // the CREATE TABLE already has queued_at, so this is a harmless no-op there.
   `CREATE INDEX IF NOT EXISTS idx_club_books_queue
      ON club_books (server_id, club_id, queued_at)`,
+  // Drop the follows an earlier build created for every requested book. People
+  // request books for other people, so those rows filled Coming soon with books
+  // the requester was never waiting on. Only the auto-created ones are matched:
+  // they alone carry the `req_` id (a Follow-button row gets a random id, and
+  // the auto-follow skipped a book that was already followed), so a deliberate
+  // follow is never touched. Idempotent - once they're gone it matches nothing.
+  `DELETE FROM subscriptions WHERE kind = 'book' AND id LIKE 'req\\_%' ESCAPE '\\'`,
 ]
 
 // Account-scoped setting keys, for the one-time app_settings fan-out below.

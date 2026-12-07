@@ -34,6 +34,7 @@ function rowToSub(row) {
       row.publication_datetime == null ? undefined : String(row.publication_datetime),
     available: Number(row.available) === 1,
     availableAt: row.available_at == null ? null : Number(row.available_at),
+    autoQueue: Number(row.auto_queue) === 1,
     createdAt: Number(row.created_at) || 0,
     // Internal (not part of HSSubscription, but handy for the push job).
     notified,
@@ -62,10 +63,9 @@ export async function allSubscriptions(serverId) {
 /**
  * Does this user already follow this book ASIN, under any subscription id?
  *
- * Needed because ids are minted two ways - a user follow gets a random id, an
- * auto-follow from a request gets a deterministic `req_<asin>` - so the primary
- * key alone can't stop the same book being followed twice. Matched
- * case-insensitively, the same way the notify job compares owned ASINs.
+ * A follow's id is random, so the primary key alone can't stop the same book
+ * being followed twice. Matched case-insensitively, the same way the notify job
+ * compares owned ASINs.
  */
 export async function findBookSubscriptionByAsin(serverId, userId, asin) {
   const res = await db.execute({
@@ -87,8 +87,8 @@ export async function saveSubscription(serverId, userId, sub) {
         (server_id, user_id, id, kind, asin, series_asin, abs_series_id, title,
          author, series_title, sequence, cover_art_url, narrator, duration_min,
          release_date, publication_datetime, available, available_at,
-         notified_json, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, '{}', ?)
+         auto_queue, notified_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, '{}', ?)
       ON CONFLICT (server_id, user_id, id) DO UPDATE SET
         kind = excluded.kind, asin = excluded.asin,
         series_asin = excluded.series_asin,
@@ -97,7 +97,8 @@ export async function saveSubscription(serverId, userId, sub) {
         sequence = excluded.sequence, cover_art_url = excluded.cover_art_url,
         narrator = excluded.narrator, duration_min = excluded.duration_min,
         release_date = excluded.release_date,
-        publication_datetime = excluded.publication_datetime
+        publication_datetime = excluded.publication_datetime,
+        auto_queue = excluded.auto_queue
     `,
     args: [
       serverId,
@@ -116,6 +117,7 @@ export async function saveSubscription(serverId, userId, sub) {
       sub.durationMinutes ?? null,
       sub.releaseDate ?? null,
       sub.publicationDatetime ?? null,
+      sub.autoQueue ? 1 : 0,
       sub.createdAt,
     ],
   })
@@ -194,6 +196,21 @@ export async function markSubscriptionAvailable(serverId, userId, id, availableA
           WHERE server_id = ? AND user_id = ? AND id = ?`,
     args: [availableAt, serverId, userId, id],
   })
+}
+
+/**
+ * Turn "queue it when it arrives" on or off for an existing follow.
+ *
+ * Returns whether a row matched, so the route can answer 404 for someone
+ * else's id rather than silently reporting success.
+ */
+export async function setSubscriptionAutoQueue(serverId, userId, id, autoQueue) {
+  const res = await db.execute({
+    sql: `UPDATE subscriptions SET auto_queue = ?
+          WHERE server_id = ? AND user_id = ? AND id = ?`,
+    args: [autoQueue ? 1 : 0, serverId, userId, id],
+  })
+  return Number(res.rowsAffected ?? 0) > 0
 }
 
 /** Record that a push signal (e.g. 'available', 'release', 'reminder') fired for
