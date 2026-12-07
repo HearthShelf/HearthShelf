@@ -2077,8 +2077,10 @@ export async function getOwnedAsins() {
   return set
 }
 
-// Resolve a book by its Audible ASIN to its library-item id + title, for a push
-// deep-link once the followed book is in the library. null when not present.
+// Resolve a book by its Audible ASIN to its library-item id, for a push
+// deep-link once the followed book is in the library - and for the auto-queue
+// path, which needs a full QueueEntry (id + title + author + runtime seconds).
+// null when not present.
 export async function getLibraryItemByAsin(asin) {
   if (!asin) return null
   const c = await ensureClient()
@@ -2086,7 +2088,10 @@ export async function getLibraryItemByAsin(asin) {
   try {
     const res = await c.execute({
       sql: `
-        SELECT li.id AS libraryItemId, b.title AS title
+        SELECT li.id AS libraryItemId, b.title AS title, b.duration AS dur,
+               (SELECT a.name FROM authors a
+                  JOIN bookAuthors ba ON ba.authorId = a.id
+                 WHERE ba.bookId = b.id LIMIT 1) AS author
         FROM books b
         JOIN libraryItems li ON li.mediaId = b.id
         WHERE lower(b.asin) = ?
@@ -2096,9 +2101,14 @@ export async function getLibraryItemByAsin(asin) {
     })
     const row = res.rows[0]
     if (!row) return null
+    const dur = Number(row.dur)
     return {
       libraryItemId: row.libraryItemId == null ? null : String(row.libraryItemId),
       title: row.title == null ? '' : String(row.title),
+      author: row.author == null ? '' : String(row.author),
+      // Absent rather than 0 when unknown: a queue total built from these is a
+      // floor, and a stored 0 would read as a book of no length.
+      durationSec: Number.isFinite(dur) && dur > 0 ? dur : undefined,
     }
   } catch {
     return null

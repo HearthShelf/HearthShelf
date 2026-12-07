@@ -5,13 +5,16 @@
  *
  * Distinct from RMAB's watch lists (useRmab): those auto-REQUEST a download when
  * something appears, and only exist when the request backend is connected. A
- * follow is HearthShelf-owned, always available, and only notifies.
+ * follow is HearthShelf-owned and always available; it notifies, and - when the
+ * user asks for it (autoQueue) - also drops the book into their up-next queue as
+ * it lands.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   getSubscriptions,
   createSubscription,
   deleteSubscription,
+  setSubscriptionAutoQueue,
   subscriptionKeys,
 } from '@/api/subscriptions'
 import type { HSSubscription, HSSubscriptionCreate } from '@hearthshelf/core'
@@ -56,6 +59,16 @@ export function useUnfollow() {
   const invalidate = useInvalidateSubscriptions()
   return useMutation({
     mutationFn: (id: string) => deleteSubscription(id),
+    onSuccess: invalidate,
+  })
+}
+
+/** Turn "add it to my queue when it arrives" on or off for an existing follow. */
+export function useSetAutoQueue() {
+  const invalidate = useInvalidateSubscriptions()
+  return useMutation({
+    mutationFn: ({ id, autoQueue }: { id: string; autoQueue: boolean }) =>
+      setSubscriptionAutoQueue(id, autoQueue),
     onSuccess: invalidate,
   })
 }

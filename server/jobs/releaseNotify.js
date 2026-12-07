@@ -8,7 +8,8 @@
 
 import { getServerId } from '../db.js'
 import { getUserSetting } from '../settings.js'
-import { absDbAvailable, getUserEmail } from '../lib/absdb.js'
+import { absDbAvailable, getUserEmail, getLibraryItemByAsin } from '../lib/absdb.js'
+import { getQueue, setQueue } from '../queue.js'
 import { loadOwnedLookup } from '../lib/ownedLookup.js'
 import { getSeriesRoster, getSeriesRosterByAsin } from '../lib/seriesRosterStore.js'
 import {
@@ -41,6 +42,42 @@ const ARRIVAL_WINDOW_MS = 7 * DAY
 // Anything past it is folded into a single summary, so whatever the next
 // unforeseen bulk change is, it costs a reader one extra message, not dozens.
 const PER_RUN_LIMIT = 3
+
+/**
+ * Put a just-arrived book in the user's up-next queue, for a follow that asked
+ * for it ("queue it when it lands", HSSubscription.autoQueue).
+ *
+ * It goes on the DURABLE hand-queued list (`manual`), which is the one place a
+ * book survives: the nightly Auto rebuild recomputes `items` from the rules and
+ * would drop anything written there, while `manual` is both the whole queue in
+ * Manual mode and the `manual` rule's input in Auto mode (see docs/queue.md).
+ *
+ * Returns true only when a book was actually added, so the caller records it as
+ * queued and never adds it twice. Already in the queue counts as done.
+ */
+export async function autoQueueArrival(serverId, userId, asin, now) {
+  const item = await getLibraryItemByAsin(asin)
+  if (!item?.libraryItemId) return false // not resolvable to a library item yet
+  const q = await getQueue(serverId, userId)
+  const manual = Array.isArray(q.manual) ? q.manual : []
+  if (manual.some((e) => e?.libraryItemId === item.libraryItemId)) return true
+  // Append: an arrival is "next after what I already lined up", not a jump to
+  // the front of a queue the user built by hand.
+  const entry = {
+    libraryItemId: item.libraryItemId,
+    title: item.title,
+    author: item.author,
+  }
+  if (item.durationSec !== undefined) entry.duration = item.durationSec
+  // Stamp `now` so this write wins the queue's last-writer-wins check against
+  // the stored row; a device that edits later still wins over it, as it should.
+  const r = await setQueue(serverId, userId, {
+    manual: [...manual, entry],
+    playlistId: q.playlistId,
+    updatedAt: now,
+  })
+  return r.applied !== false
+}
 
 /** Did the library gain this book recently enough to announce it? */
 export function isFreshArrival(addedAt, followedAt, now) {
@@ -142,6 +179,7 @@ export async function runReleaseNotify(logger) {
   let inboxed = 0
   let emailed = 0
   let quiet = 0
+  let queued = 0
   const invalidTokens = new Set()
   // Per reader, this run: how many emails/pushes went out, and what was held
   // back past PER_RUN_LIMIT for the closing summary.
@@ -226,7 +264,12 @@ export async function runReleaseNotify(logger) {
   for (const sub of subs) {
     try {
       const prefs = await getPrefs(sub.userId)
-      if (!prefs.types.release.enabled) continue
+      // Release alerts off: nothing to deliver for this follow. Auto-queue is a
+      // separate per-follow instruction, not an alert, so it still runs - a
+      // reader who silenced the notifications did not ask to stop getting the
+      // book. decideBookPush and the delivery calls each re-check their own
+      // pref, so nothing is announced on this path.
+      if (!prefs.types.release.enabled && !sub.autoQueue) continue
 
       // Book subscription: the awaited book itself.
       if (sub.kind === 'book' && sub.asin) {
@@ -244,6 +287,25 @@ export async function runReleaseNotify(logger) {
             sub.createdAt,
             now,
           )
+        // "Queue it when it lands." Gated on `fresh` for the same reason the
+        // alert is: a book that was already on the shelf and only now matches
+        // never arrived for this reader, and queueing it would be as wrong as
+        // announcing it. Tracked in notified_json so it can only happen once,
+        // even after the user plays the book and clears it off the queue.
+        if (sub.autoQueue && owned && fresh && !(sub.notified || {}).queued) {
+          const queuedOk = await autoQueueArrival(serverId, sub.userId, sub.asin, now).catch(
+            (err) => {
+              logger.warn(`Could not queue ${sub.title}: ${String(err?.message ?? err)}`)
+              return false
+            },
+          )
+          if (queuedOk) {
+            const notified = { ...(sub.notified || {}), queued: now }
+            await setSubscriptionNotified(sub.serverId ?? serverId, sub.userId, sub.id, notified)
+            sub.notified = notified
+            queued += 1
+          }
+        }
         // Owned but not a recent arrival: the book was already on the shelf and
         // only now MATCHES. Record it as announced so it never fires, silently.
         if (owned && !fresh && !(sub.notified || {}).available) {
@@ -313,6 +375,25 @@ export async function runReleaseNotify(logger) {
             changed = true
             quiet += 1
             continue
+          }
+          // "Queue each new book in this series when it lands." Reached only for
+          // a genuine fresh arrival: the catch-up and already-on-the-shelf cases
+          // above both `continue` past it. Keyed per book so one series follow
+          // queues each of its books exactly once, under its own flag so turning
+          // the alert off does not also stop the queueing.
+          const queuedKey = `queued:${String(b.asin).toLowerCase()}`
+          if (sub.autoQueue && owned && !notified[queuedKey]) {
+            const queuedOk = await autoQueueArrival(serverId, sub.userId, b.asin, now).catch(
+              (err) => {
+                logger.warn(`Could not queue ${b.title}: ${String(err?.message ?? err)}`)
+                return false
+              },
+            )
+            if (queuedOk) {
+              notified[queuedKey] = now
+              changed = true
+              queued += 1
+            }
           }
           if (owned && prefs.types.release.availableInLibrary && !notified[key]) {
             await deliver({
@@ -403,5 +484,5 @@ export async function runReleaseNotify(logger) {
     }
   }
 
-  return `Checked ${subs.length} subscriptions; inbox ${inboxed}, email ${emailed}, push ${pushed}, recorded quietly ${quiet} (already on the shelf)`
+  return `Checked ${subs.length} subscriptions; inbox ${inboxed}, email ${emailed}, push ${pushed}, queued ${queued}, recorded quietly ${quiet} (already on the shelf)`
 }

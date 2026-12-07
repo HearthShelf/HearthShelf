@@ -10,7 +10,12 @@ import {
 import { fetchAudibleProduct, audibleKeys } from '@/api/audible'
 import { getSeries } from '@/api/libraries'
 import { useActiveLibrary } from '@/hooks/useActiveLibrary'
-import { useFollowLookup, useFollow, useUnfollow } from '@/hooks/useSubscriptions'
+import {
+  useFollowLookup,
+  useFollow,
+  useUnfollow,
+  useSetAutoQueue,
+} from '@/hooks/useSubscriptions'
 import { useDismissalsStore } from '@/store/dismissalsStore'
 import { useSettingsStore } from '@/store/settingsStore'
 import { Icon } from '@/components/common/Icon'
@@ -58,6 +63,7 @@ export function UpcomingDetailPage() {
   const { bookSub } = useFollowLookup()
   const follow = useFollow()
   const unfollow = useUnfollow()
+  const setAutoQueue = useSetAutoQueue()
   const { data: seriesId } = useLocalSeriesId(data?.series)
   const isRosterIgnored = useDismissalsStore((st) => st.isRosterIgnored)
   const dismiss = useDismissalsStore((st) => st.dismiss)
@@ -88,6 +94,12 @@ export function UpcomingDetailPage() {
   const sub = bookSub(data.asin)
   const following = Boolean(sub)
   const busy = follow.isPending || unfollow.isPending
+  const autoQueued = sub?.autoQueue === true
+  const autoQueueBusy = setAutoQueue.isPending
+  const toggleAutoQueue = () => {
+    if (!sub || autoQueueBusy) return
+    setAutoQueue.mutate({ id: sub.id, autoQueue: !autoQueued })
+  }
   const toggleFollow = () => {
     if (busy) return
     if (sub) {
@@ -215,6 +227,23 @@ export function UpcomingDetailPage() {
               <Icon name={following ? 'notifications_active' : 'notifications'} fill={following} />{' '}
               {following ? 'Following' : 'Notify me'}
             </button>
+            {/* Only meaningful once following: the server queues the book off
+                the follow as it lands in the library. */}
+            {sub && (
+              <button
+                className={'pill' + (autoQueued ? ' on' : '')}
+                title={
+                  autoQueued
+                    ? 'This book will be added to your queue when it arrives'
+                    : 'Add this book to your queue as soon as it arrives'
+                }
+                onClick={toggleAutoQueue}
+                disabled={autoQueueBusy}
+              >
+                <Icon name="queue_music" fill={autoQueued} />{' '}
+                {autoQueued ? 'Queues on arrival' : 'Queue it on arrival'}
+              </button>
+            )}
             {seriesId && (
               <button className="pill" onClick={() => navigate(`/series/${seriesId}`)}>
                 <Icon name="auto_awesome_motion" /> Series page

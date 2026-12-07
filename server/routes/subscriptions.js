@@ -1,6 +1,7 @@
 // Per-user release subscriptions + Expo push-token registration.
 //   GET    /hs/subscriptions            -> { subscriptions: [...] }
 //   POST   /hs/subscriptions            -> create/upsert a follow, returns it
+//   PATCH  /hs/subscriptions/{id}       -> change autoQueue on an existing follow
 //   DELETE /hs/subscriptions/{id}       -> unfollow
 //   POST   /hs/push/register            -> store this device's Expo push token
 // Subscriptions carry their full display payload so clients + the Home banner
@@ -11,6 +12,7 @@ import { json, readBody } from '../lib/http.js'
 import {
   listSubscriptions,
   saveSubscription,
+  setSubscriptionAutoQueue,
   deleteSubscription,
   savePushToken,
 } from '../lib/subscriptionsStore.js'
@@ -86,6 +88,7 @@ export async function handleSubscriptions(req, res, url, ctx) {
       durationMinutes: Number.isFinite(body.durationMinutes) ? body.durationMinutes : null,
       releaseDate: body.releaseDate ?? null,
       publicationDatetime: body.publicationDatetime ?? null,
+      autoQueue: body.autoQueue === true,
       createdAt: Date.now(),
     }
     await saveSubscription(serverId, userId, sub)
@@ -101,10 +104,29 @@ export async function handleSubscriptions(req, res, url, ctx) {
           absSeriesId: sub.absSeriesId ?? undefined,
           available: false,
           availableAt: null,
+          autoQueue: sub.autoQueue,
         },
       }),
       true
     )
+  }
+
+  // --- Change autoQueue on an existing follow ---
+  if (p.startsWith('/hs/subscriptions/') && req.method === 'PATCH') {
+    const id = decodeURIComponent(p.slice('/hs/subscriptions/'.length))
+    if (!id) return (json(res, 400, { error: 'id_required' }), true)
+    let body
+    try {
+      body = JSON.parse(await readBody(req))
+    } catch {
+      return (json(res, 400, { error: 'invalid_body' }), true)
+    }
+    if (typeof body?.autoQueue !== 'boolean') {
+      return (json(res, 400, { error: 'auto_queue_required' }), true)
+    }
+    const found = await setSubscriptionAutoQueue(serverId, userId, id, body.autoQueue)
+    if (!found) return (json(res, 404, { error: 'not_found' }), true)
+    return (json(res, 200, { ok: true, autoQueue: body.autoQueue }), true)
   }
 
   // --- Delete ---
