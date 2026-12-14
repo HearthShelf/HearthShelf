@@ -21,6 +21,11 @@ proxy_set_header X-Forwarded-Proto https;
 # Upstream TLS SNI - see abs_proxy.conf for why this is required.
 proxy_ssl_server_name on;
 proxy_ssl_name ${ABS_SERVER_HOST};
+# Check the ABS certificate against the system CA list. ${ABS_TLS_VERIFY} is
+# "on" unless the admin sets ABS_TLS_VERIFY=off for a self-signed ABS.
+proxy_ssl_verify ${ABS_TLS_VERIFY};
+proxy_ssl_verify_depth 4;
+proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
 
 proxy_http_version 1.1;
 proxy_set_header Upgrade $http_upgrade;

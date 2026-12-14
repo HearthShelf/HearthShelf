@@ -24,6 +24,15 @@ export ABS_SERVER_URL
 ABS_SERVER_HOST="$(printf '%s' "${ABS_SERVER_URL}" | sed -e 's#^[a-z]*://##' -e 's#/.*$##' -e 's#:[0-9]*$##')"
 export ABS_SERVER_HOST
 
+# Upstream certificate check for an https ABS_SERVER_URL (abs_proxy.conf).
+# Defaults to on; ABS_TLS_VERIFY=off is the escape hatch for a self-signed ABS.
+case "${ABS_TLS_VERIFY:-on}" in
+  off|OFF|false|0|no) ABS_TLS_VERIFY=off ;;
+  *) ABS_TLS_VERIFY=on ;;
+esac
+export ABS_TLS_VERIFY
+
+
 # Scheme the BROWSER uses, taken from PUBLIC_URL. When TLS terminates upstream
 # (Cloudflare, a reverse proxy) nginx's own $scheme is "http" even though the
 # user is on https, and ABS would then hand the identity provider an http://
@@ -36,7 +45,7 @@ envsubst '${ABS_SERVER_URL} ${PUBLIC_URL} ${HS_APP_ORIGIN}' \
   < /etc/nginx/templates/default.conf.template \
   > /etc/nginx/conf.d/default.conf
 
-envsubst '${ABS_SERVER_URL} ${PUBLIC_URL} ${ABS_SERVER_HOST} ${PUBLIC_SCHEME}' \
+envsubst '${ABS_SERVER_URL} ${PUBLIC_URL} ${ABS_SERVER_HOST} ${PUBLIC_SCHEME} ${ABS_TLS_VERIFY}' \
   < /etc/nginx/templates/abs_proxy.conf.template \
   > /etc/nginx/abs_proxy.conf
 

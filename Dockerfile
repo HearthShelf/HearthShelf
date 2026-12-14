@@ -47,7 +47,7 @@ FROM nginx:alpine AS slim
 # stage), so Alpine's stock nodejs is fine - no runtime TypeScript, no Node major
 # floor. ffmpeg cuts very long single-file audiobooks into ready-made parts for
 # phones and cars (server/routes/parts.js); stream copy only, never re-encoding.
-RUN apk add --no-cache nodejs ffmpeg util-linux-misc
+RUN apk add --no-cache nodejs ffmpeg util-linux-misc ca-certificates
 # The backend reads its copy of ABS's database through node:sqlite
 # (server/lib/absReplica.js). Fail the build, not a running box, if a future
 # base image ships a Node without it.
@@ -59,6 +59,8 @@ COPY nginx/abs_proxy.conf /etc/nginx/templates/abs_proxy.conf.template
 COPY nginx/upgrade-map.conf /etc/nginx/templates/upgrade-map.conf
 COPY nginx/cors-map.conf /etc/nginx/templates/cors-map.conf.template
 COPY nginx/cors-headers.conf /etc/nginx/cors-headers.conf
+COPY nginx/security-headers.conf /etc/nginx/security-headers.conf
+COPY nginx/log-format.conf /etc/nginx/conf.d/00-hs-log-format.conf
 # QuestGiver backend + its node_modules (libSQL driver + the @hearthshelf/core
 # file: dep, which resolves to the compiled dist for the Auto queue compute).
 COPY --from=builder /app/packages/core /app/packages/core
@@ -93,7 +95,7 @@ FROM nginx:alpine AS aio
 # Alpine's `nodejs` runs both the bundled ABS and the QuestGiver backend - the
 # backend imports @hearthshelf/core as COMPILED dist JS (built in the builder),
 # so no newer Node is required.
-RUN apk add --no-cache nodejs ffmpeg tini tzdata openssl util-linux-misc
+RUN apk add --no-cache nodejs ffmpeg tini tzdata openssl util-linux-misc ca-certificates
 # See the slim stage: the backend needs node:sqlite.
 RUN node -e "require('node:sqlite')"
 
@@ -104,6 +106,8 @@ COPY nginx/abs_proxy.conf /etc/nginx/templates/abs_proxy.conf.template
 COPY nginx/upgrade-map.conf /etc/nginx/templates/upgrade-map.conf
 COPY nginx/cors-map.conf /etc/nginx/templates/cors-map.conf.template
 COPY nginx/cors-headers.conf /etc/nginx/cors-headers.conf
+COPY nginx/security-headers.conf /etc/nginx/security-headers.conf
+COPY nginx/log-format.conf /etc/nginx/conf.d/00-hs-log-format.conf
 # hs.direct automatic HTTPS: the :443 nginx templates. Cert acquisition itself is
 # done by the HearthShelf backend (server/lib/hsdirect.js) at pairing time, since
 # the control-plane credentials only exist after pairing. The entrypoint enables
@@ -171,7 +175,7 @@ RUN set -e; \
     export ABS_SERVER_URL=http://127.0.0.1:13378 \
            PUBLIC_URL=https://1-2-3-4.deadbeef.d.hearthshelf.com:9277 \
            HSDIRECT_PUBLIC_HOST=1-2-3-4.deadbeef.d.hearthshelf.com:9277 \
-           HS_APP_ORIGIN=https://app.hearthshelf.com; \
+           HS_APP_ORIGIN=https://app.hearthshelf.com \n           ABS_TLS_VERIFY=on; \
     ABS_SERVER_HOST="$(printf '%s' "${ABS_SERVER_URL}" | sed -e 's#^[a-z]*://##' -e 's#/.*$##' -e 's#:[0-9]*$##')"; \
     PUBLIC_SCHEME="$(printf '%s' "${PUBLIC_URL}" | sed -n 's#^\([a-z][a-z0-9+.-]*\)://.*#\1#p')"; \
     export ABS_SERVER_HOST PUBLIC_SCHEME; \
@@ -180,8 +184,8 @@ RUN set -e; \
       -out /config/hsdirect/tls/fullchain.pem -days 1 -subj "/CN=test" >/dev/null 2>&1; \
     envsubst '${HS_APP_ORIGIN}' < /etc/nginx/templates/cors-map.conf.template > /etc/nginx/conf.d/cors-map.conf; \
     cp /etc/nginx/templates/upgrade-map.conf /etc/nginx/conf.d/upgrade-map.conf; \
-    envsubst '${ABS_SERVER_URL} ${PUBLIC_URL} ${ABS_SERVER_HOST} ${PUBLIC_SCHEME}' < /etc/nginx/templates/abs_proxy.conf.template > /etc/nginx/abs_proxy.conf; \
-    envsubst '${ABS_SERVER_URL} ${PUBLIC_URL} ${HSDIRECT_PUBLIC_HOST} ${ABS_SERVER_HOST}' < /etc/nginx/templates/hsdirect_abs_proxy.conf.template > /etc/nginx/hsdirect_abs_proxy.conf; \
+    envsubst '${ABS_SERVER_URL} ${PUBLIC_URL} ${ABS_SERVER_HOST} ${PUBLIC_SCHEME} ${ABS_TLS_VERIFY}' < /etc/nginx/templates/abs_proxy.conf.template > /etc/nginx/abs_proxy.conf; \
+    envsubst '${ABS_SERVER_URL} ${PUBLIC_URL} ${HSDIRECT_PUBLIC_HOST} ${ABS_SERVER_HOST} ${ABS_TLS_VERIFY}' < /etc/nginx/templates/hsdirect_abs_proxy.conf.template > /etc/nginx/hsdirect_abs_proxy.conf; \
     envsubst '${ABS_SERVER_URL}' < /etc/nginx/templates/hsdirect-http.conf.template > /etc/nginx/hsdirect-http.conf; \
     envsubst '${ABS_SERVER_URL} ${HSDIRECT_PUBLIC_HOST}' < /etc/nginx/templates/hsdirect-ssl.conf.template > /etc/nginx/hsdirect-ssl.conf; \
     cp /etc/nginx/templates/aio-nginx.conf.template /etc/nginx/nginx.conf; \

@@ -68,7 +68,8 @@ http {
     default_type  application/octet-stream;
     sendfile        on;
     keepalive_timeout  65;
-    access_log /var/log/nginx/access.log;
+    include /etc/nginx/conf.d/00-hs-log-format.conf;
+    access_log /var/log/nginx/access.log hs_noquery;
 
     # Maps + CORS the server blocks rely on (rendered into conf.d by the entrypoint).
     include /etc/nginx/conf.d/upgrade-map.conf;

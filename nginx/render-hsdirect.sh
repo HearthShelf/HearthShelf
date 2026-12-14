@@ -46,6 +46,15 @@ export ABS_SERVER_URL
 ABS_SERVER_HOST="$(printf '%s' "${ABS_SERVER_URL}" | sed -e 's#^[a-z]*://##' -e 's#/.*$##' -e 's#:[0-9]*$##')"
 export ABS_SERVER_HOST
 
+# Upstream certificate check for an https ABS_SERVER_URL (abs_proxy.conf).
+# Defaults to on; ABS_TLS_VERIFY=off is the escape hatch for a self-signed ABS.
+case "${ABS_TLS_VERIFY:-on}" in
+  off|OFF|false|0|no) ABS_TLS_VERIFY=off ;;
+  *) ABS_TLS_VERIFY=on ;;
+esac
+export ABS_TLS_VERIFY
+
+
 if [ -f /config/hsdirect/tls/fullchain.pem ] && [ -n "${HSDIRECT_STABLE_HOST:-}" ] && [ -n "${HSDIRECT_PUBLIC_HOST:-}" ]; then
   # CERT PRESENT: serve BOTH protocols on the one port via a stream TLS-detect
   # demux (Plex-style). plain HTTP -> LAN server (:8081); TLS -> connect-domain
@@ -54,7 +63,7 @@ if [ -f /config/hsdirect/tls/fullchain.pem ] && [ -n "${HSDIRECT_STABLE_HOST:-}"
   echo "[render-hsdirect] cert present: TLS-demux on the WebUI port (LAN HTTP + connect HTTPS, ABS host=${HSDIRECT_PUBLIC_HOST})"
 
   # Shared ABS proxy fragment, Host forced to the reachable public host:port.
-  envsubst '${ABS_SERVER_URL} ${PUBLIC_URL} ${HSDIRECT_PUBLIC_HOST} ${ABS_SERVER_HOST}' \
+  envsubst '${ABS_SERVER_URL} ${PUBLIC_URL} ${HSDIRECT_PUBLIC_HOST} ${ABS_SERVER_HOST} ${ABS_TLS_VERIFY}' \
     < /etc/nginx/templates/hsdirect_abs_proxy.conf.template \
     > /etc/nginx/hsdirect_abs_proxy.conf
 
