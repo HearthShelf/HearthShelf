@@ -28,6 +28,10 @@ docker compose up -d        # uses docker-compose.yml (HearthShelf + your ABS on
 already set up; it offers (but does not assume) connecting to
 app.hearthshelf.com.
 
+If `ABS_SERVER_URL` is `https://`, HearthShelf checks ABS's certificate like a
+browser would. An ABS with a self-signed certificate will answer 502 until you
+either give it a real certificate or set `ABS_TLS_VERIFY=off`.
+
 ## all-in-one (aio)
 
 One container runs nginx, the bundled ABS server, and the HearthShelf backend.
