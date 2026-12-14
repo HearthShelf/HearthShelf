@@ -204,7 +204,9 @@ const server = http.createServer(async (req, res) => {
   try {
     ctx = await resolveContext(req)
   } catch (err) {
-    return json(res, 500, { error: 'context_error', detail: String(err).slice(0, 120) })
+    // eslint-disable-next-line no-console
+    console.error('[hearthshelf] context error:', err)
+    return json(res, 500, { error: 'context_error' })
   }
 
   // A third-party app was recognised but refused - out of scope, or over its
@@ -226,8 +228,10 @@ const server = http.createServer(async (req, res) => {
       if (await route(req, res, url, ctx)) return
     }
   } catch (err) {
-    if (!res.headersSent)
-      json(res, 500, { error: 'server_error', detail: String(err).slice(0, 160) })
+    // Internal error text (paths, SQL, upstream addresses) stays in the log.
+    // eslint-disable-next-line no-console
+    console.error('[hearthshelf] request failed:', req.method, url.pathname, err)
+    if (!res.headersSent) json(res, 500, { error: 'server_error' })
     return
   }
 
