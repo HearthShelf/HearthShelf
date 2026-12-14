@@ -437,7 +437,14 @@ export async function restoreBackup(zipPath, logger, { gateHeld = false } = {}) 
     closeDb()
     closed = true
 
-    const fileRoots = Array.isArray(manifest.fileRoots) ? manifest.fileRoots : backupFileRoots()
+    // Which file trees to restore comes from THIS build's registry, never from the
+    // archive: a crafted manifest naming "../../.." would otherwise move and
+    // overwrite arbitrary paths. A root the archive lists but we don't know is
+    // simply skipped.
+    const known = new Set(backupFileRoots())
+    const fileRoots = (Array.isArray(manifest.fileRoots) ? manifest.fileRoots : [...known]).filter(
+      (r) => typeof r === 'string' && known.has(r),
+    )
 
     // Move the live db + sidecars aside.
     touched = true
@@ -475,8 +482,9 @@ export async function restoreBackup(zipPath, logger, { gateHeld = false } = {}) 
         if (!name.startsWith(prefix)) continue
         const rel = name.slice(prefix.length)
         // Guard against path traversal in a crafted archive.
-        const dest = path.join(DB_DIR, root, rel)
-        if (!dest.startsWith(path.join(DB_DIR, root))) continue
+        const base = path.resolve(DB_DIR, root)
+        const dest = path.resolve(base, rel)
+        if (!rel || !dest.startsWith(base + path.sep)) continue
         await ensureDir(path.dirname(dest))
         await fs.writeFile(dest, entry.getData())
       }
