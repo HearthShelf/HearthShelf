@@ -160,6 +160,17 @@ async function requireAbsAdmin(req) {
   }
 }
 
+// A per-request control-plane override exists for local testing only. Honouring
+// it in production would let a caller point this box's server-to-server calls
+// (and, on /pair, its existing server secret) at any URL, including during the
+// AIO first-run window where those endpoints need no sign-in.
+const ALLOW_CP_OVERRIDE = process.env.HS_ALLOW_CP_OVERRIDE === '1'
+
+function cpOverride(body) {
+  if (!ALLOW_CP_OVERRIDE) return ''
+  return typeof body?.controlPlaneUrl === 'string' ? body.controlPlaneUrl : ''
+}
+
 export async function handleHosted(req, res, url, _ctx) {
   const p = url.pathname
   if (!p.startsWith('/hs/hosted/')) return false
@@ -673,11 +684,7 @@ export async function handleHosted(req, res, url, _ctx) {
 
     // Reachability is a pure server-to-server probe, so it targets the API base
     // (an explicit controlPlaneUrl override still wins, for testing).
-    const cpApi = (
-      typeof body.controlPlaneUrl === 'string' && body.controlPlaneUrl
-        ? body.controlPlaneUrl
-        : DEFAULT_CP_API
-    ).replace(/\/$/, '')
+    const cpApi = (cpOverride(body) || DEFAULT_CP_API).replace(/\/$/, '')
     const publicUrl = (
       typeof body.publicUrl === 'string' && body.publicUrl ? body.publicUrl : PUBLIC_URL
     ).replace(/\/$/, '')
@@ -838,9 +845,9 @@ export async function handleHosted(req, res, url, _ctx) {
     // Two hosts: cpApi for the server-to-server pairing call, controlPlane for
     // the browser link the admin redeems the code on. An explicit
     // controlPlaneUrl override (testing) drives both.
-    const override = typeof body.controlPlaneUrl === 'string' && body.controlPlaneUrl
-    const cpApi = (override ? body.controlPlaneUrl : DEFAULT_CP_API).replace(/\/$/, '')
-    const controlPlane = (override ? body.controlPlaneUrl : DEFAULT_CP).replace(/\/$/, '')
+    const override = cpOverride(body)
+    const cpApi = (override || DEFAULT_CP_API).replace(/\/$/, '')
+    const controlPlane = (override || DEFAULT_CP).replace(/\/$/, '')
     // The admin's OWN domain, if they entered one (advanced). When absent, the
     // address comes from hs.direct, which we can't know until after start (it
     // needs the server_secret), so we send a placeholder now and update it once
