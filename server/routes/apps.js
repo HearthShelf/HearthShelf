@@ -24,15 +24,21 @@
 // call it makes returns 401, which is exactly what happened the first time this
 // shipped.
 //
-// So an introduced app also receives the per-user ABS API key the box already
-// minted for it. That key is not an escalation: it belongs to the SAME ABS user
-// the app was authorized as, carries that user's own permissions, and is the very
-// credential the app would otherwise have been asked to paste by hand. Revoking
-// the installation is what takes it away.
+// So an app the user allowed to change their library ('library:write' or
+// 'admin') also receives an ABS API key. It is the app's OWN key, minted for this
+// installation and acting as the same ABS user (never more than that person can
+// do), and revoking the installation deletes it in ABS. Read-only apps get no
+// ABS key at all: an ABS key cannot be narrowed, so handing one to a read-only
+// app would quietly give it write access as well.
 
 import { json, readBody } from '../lib/http.js'
 import { isAdmin } from '../lib/context.js'
-import { resolveHostedContext, getHostedConfig } from '../lib/hosted.js'
+import {
+  resolveHostedContextFromClaims,
+  getHostedConfig,
+  mintInstallationAbsKey,
+  deleteInstallationAbsKey,
+} from '../lib/hosted.js'
 import {
   APP_SCOPES,
   verifyIntroduction,
@@ -109,8 +115,18 @@ export async function handleApps(req, res, url, ctx) {
     // Resolve (and if needed provision) the ABS user this app acts for, reusing
     // the hosted path so an app gets exactly the identity a browser session for
     // the same person would get - no more.
-    const hosted = await resolveHostedContext(introToken)
-    if (!hosted?.absToken) {
+    // The introduction is NOT a user grant (it was handed to a third-party app),
+    // so it never goes through the grant path; its own verified claims are used.
+    const hosted = await resolveHostedContextFromClaims(claims)
+    if (!hosted?.userId) {
+      return (json(res, 502, { error: 'abs_unreachable' }), true)
+    }
+    // The app's own ABS key, deleted again on revoke. Only an app the user let
+    // change their library gets one: an ABS key cannot be narrowed, so handing
+    // it to a read-only app would silently grant write access too.
+    const wantsAbs = claims.scopes.includes('library:write') || claims.scopes.includes('admin')
+    const appKey = await mintInstallationAbsKey(hosted.userId, claims.appId, claims.subject)
+    if (!appKey) {
       return (json(res, 502, { error: 'abs_unreachable' }), true)
     }
 
@@ -122,7 +138,7 @@ export async function handleApps(req, res, url, ctx) {
       subject: claims.subject,
       scopes: claims.scopes,
       absUserId: hosted.userId,
-      absApiKey: hosted.absToken,
+      absApiKey: appKey,
     })
 
     return (
@@ -139,7 +155,7 @@ export async function handleApps(req, res, url, ctx) {
         // remote app would have it dial its own loopback. The app already knows
         // the address it reached us on, and nginx serves ABS's /api/* on that
         // same origin, so it must keep using that.
-        abs_api_key: hosted.absToken,
+        ...(wantsAbs ? { abs_api_key: appKey } : {}),
         abs_user_id: String(hosted.userId),
       }),
       true
@@ -175,7 +191,10 @@ export async function handleApps(req, res, url, ctx) {
         // Re-issued on every refresh so an app that lost it, or whose key was
         // re-minted box-side, self-heals without reconnecting. No abs_url, for
         // the same reason as /introduce above.
-        ...(out.absApiKey ? { abs_api_key: out.absApiKey } : {}),
+        ...(out.absApiKey &&
+        (out.scopes.includes('library:write') || out.scopes.includes('admin'))
+          ? { abs_api_key: out.absApiKey }
+          : {}),
       }),
       true
     )
@@ -200,6 +219,7 @@ export async function handleApps(req, res, url, ctx) {
     if (!verified.ok) return (json(res, 401, { error: verified.reason }), true)
 
     await revokeInstallation(verified.claims.appId, verified.claims.subject)
+    await deleteInstallationAbsKey(verified.claims.appId, verified.claims.subject).catch(() => {})
     return (json(res, 200, { ok: true }), true)
   }
 
@@ -230,7 +250,10 @@ export async function handleApps(req, res, url, ctx) {
   if (m && req.method === 'DELETE') {
     if (!ctx) return (json(res, 401, { error: 'unauthorized' }), true)
     if (!isAdmin(ctx)) return (json(res, 403, { error: 'forbidden' }), true)
-    await revokeInstallation(decodeURIComponent(m[1]), decodeURIComponent(m[2]))
+    const revokedApp = decodeURIComponent(m[1])
+    const revokedSubject = decodeURIComponent(m[2])
+    await revokeInstallation(revokedApp, revokedSubject)
+    await deleteInstallationAbsKey(revokedApp, revokedSubject).catch(() => {})
     return (json(res, 200, { ok: true }), true)
   }
 

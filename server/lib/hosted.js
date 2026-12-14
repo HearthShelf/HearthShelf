@@ -235,6 +235,15 @@ export async function verifyGrantDetailed(token) {
     return { ok: false, reason: GRANT_ERR_KEY_REVOKED }
   }
 
+  // Only a plain user grant passes here. Every other token the control plane
+  // signs with the same key carries a `typ` (an app introduction, for one) and
+  // must never be accepted as a user grant: an introduction carries the user's
+  // role but was handed to a third-party app, and accepting it here would give
+  // that app the user's full ABS key and every /hs route regardless of scopes.
+  if (payload.typ !== undefined && payload.typ !== 'grant') {
+    return { ok: false, reason: GRANT_ERR_INVALID }
+  }
+
   // The grant is the gate: only a verified email may be federated, because ABS
   // user-matching keys on it.
   if (payload.email_verified !== true) return { ok: false, reason: GRANT_ERR_INVALID }
@@ -513,6 +522,13 @@ export async function forgetHostedUserByAbsId(serverId, absUserId) {
 export async function resolveHostedContext(token) {
   const claims = await verifyGrant(token)
   if (!claims) return null
+  return resolveHostedContextFromClaims(claims)
+}
+
+// Same as resolveHostedContext, for claims the caller has already verified by
+// some other path (an app introduction). Never call this with unverified claims.
+export async function resolveHostedContextFromClaims(claims) {
+  if (!claims) return null
   if (!ABS_URL) return null
 
   const serverId = await getServerId()
@@ -602,5 +618,57 @@ export async function resolveHostedContext(token) {
     userId: String(absUser.id),
     username: effectiveUsername || claims.username || '',
     role: claims.role || 'user',
+  }
+}
+
+// --- per-installation ABS keys for third-party apps --------------------------
+//
+// An app that needs to call ABS directly gets its OWN ABS API key, never the
+// user's cached session key: deleting it on revoke then cuts the app off from
+// ABS too, and nothing the user's own devices depend on is shared with it.
+// The ABS key name carries the installation identity so revoke can find it.
+
+function installationKeyName(appId, subject) {
+  return `hearthshelf-app:${appId}:${subject}`.slice(0, 200)
+}
+
+export async function mintInstallationAbsKey(absUserId, appId, subject) {
+  const adminToken = await getServiceToken()
+  if (!adminToken || !ABS_URL) return null
+  // A re-introduction replaces the app's previous key rather than stacking keys.
+  await deleteInstallationAbsKey(appId, subject).catch(() => {})
+  const res = await fetch(`${ABS_URL}/api/api-keys`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: installationKeyName(appId, subject),
+      userId: absUserId,
+      isActive: true,
+    }),
+  })
+  if (!res.ok) return null
+  const data = await res.json()
+  const k =
+    (typeof data?.apiKey === 'object' ? data.apiKey?.apiKey : data?.apiKey) || data?.key || null
+  return typeof k === 'string' && k ? k : null
+}
+
+export async function deleteInstallationAbsKey(appId, subject) {
+  const adminToken = await getServiceToken()
+  if (!adminToken || !ABS_URL) return
+  const name = installationKeyName(appId, subject)
+  const res = await fetch(`${ABS_URL}/api/api-keys`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  })
+  if (!res.ok) return
+  const data = await res.json()
+  const keys = Array.isArray(data) ? data : data?.apiKeys || []
+  for (const key of keys) {
+    if (key?.name === name && key?.id) {
+      await fetch(`${ABS_URL}/api/api-keys/${encodeURIComponent(key.id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }).catch(() => {})
+    }
   }
 }
