@@ -15,6 +15,15 @@ export function authorize(): Promise<ABSAuthResponse> {
   return absRequest<ABSAuthResponse>('/api/authorize', { method: 'POST' })
 }
 
+// Look up whose account a token belongs to WITHOUT installing it (the sign-in
+// landing pages confirm the account before signing in with a token from a URL).
+export function authorizeWith(token: string): Promise<ABSAuthResponse> {
+  return absRequest<ABSAuthResponse>('/api/authorize', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
 // --- ABS OpenID (self-hosted / unpaired boxes only) ---
 //
 // ABS has two OIDC flows and picks between them by sniffing query params:

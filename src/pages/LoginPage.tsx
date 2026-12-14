@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig'
 import { absRequest } from '@/api/client'
 import { openIdInitUrl } from '@/api/auth'
+import { markSignInStarted } from '@/lib/signInIntent'
 import type { ABSStatusResponse } from '@/api/types'
 import { Wordmark } from '@/components/common/Wordmark'
 import { Button } from '@/components/ui/button'
@@ -164,6 +165,7 @@ export function LoginPage() {
                     variant="outline"
                     className="w-full"
                     onClick={() => {
+                      markSignInStarted('hosted')
                       window.location.href = hostedSsoUrl
                     }}
                   >
@@ -184,6 +186,7 @@ export function LoginPage() {
                     variant="outline"
                     className="w-full"
                     onClick={() => {
+                      markSignInStarted('oidc')
                       window.location.href = openIdInitUrl()
                     }}
                   >

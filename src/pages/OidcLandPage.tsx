@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { authorize } from '@/api/auth'
+import { authorizeWith } from '@/api/auth'
+import type { ABSAuthResponse } from '@/api/types'
+import { consumeSignInStarted } from '@/lib/signInIntent'
+import { ConfirmSignIn } from '@/components/common/ConfirmSignIn'
 import { useAuthStore } from '@/store/authStore'
 import { Wordmark } from '@/components/common/Wordmark'
 
@@ -14,9 +17,9 @@ import { Wordmark } from '@/components/common/Wordmark'
 // doesn't sit in history or get copy-pasted out of the address bar.
 export function OidcLandPage() {
   const navigate = useNavigate()
-  const setToken = useAuthStore((s) => s.setToken)
   const login = useAuthStore((s) => s.login)
   const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState<{ me: ABSAuthResponse; token: string } | null>(null)
   const ran = useRef(false)
 
   useEffect(() => {
@@ -27,14 +30,17 @@ export function OidcLandPage() {
     // Prefer the current token param; fall back to the legacy one.
     const token = params.get('accessToken') || params.get('setToken') || ''
     window.history.replaceState(null, '', window.location.pathname)
+    const startedHere = consumeSignInStarted('oidc')
 
     async function complete() {
       if (!token) {
         return setError('Single sign-on did not return a token. Please try again.')
       }
       try {
-        setToken(token)
-        const me = await authorize()
+        const me = await authorizeWith(token)
+        // A sign-in this tab did not start may be someone else's link carrying
+        // their account: confirm by name before installing it.
+        if (!startedHere) return setPending({ me, token })
         login(me.user, token, me.userDefaultLibraryId)
         navigate('/', { replace: true })
       } catch {
@@ -43,7 +49,7 @@ export function OidcLandPage() {
     }
 
     void complete()
-  }, [navigate, setToken, login])
+  }, [navigate, login])
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-4 text-center">
@@ -57,6 +63,15 @@ export function OidcLandPage() {
             Back to sign in
           </button>
         </>
+      ) : pending ? (
+        <ConfirmSignIn
+          me={pending.me}
+          onConfirm={() => {
+            login(pending.me.user, pending.token, pending.me.userDefaultLibraryId)
+            navigate('/', { replace: true })
+          }}
+          onCancel={() => navigate('/login', { replace: true })}
+        />
       ) : (
         <p className="text-muted-foreground">Completing sign in…</p>
       )}
