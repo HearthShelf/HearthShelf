@@ -61,7 +61,10 @@ export function partCacheKey(itemId, source, parts, variant) {
 // ffmpeg arguments for one part. The Authorization header is passed with
 // -headers so the token never appears in the URL. Stream copy only.
 export function ffmpegArgs({ sourceUrl, absToken, start, end, outPath }) {
-  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y']
+  // Input protocols limited to what a direct ABS file read needs, so a crafted
+  // media file (playlist, concat list) can't make ffmpeg open other URLs with
+  // the bearer header attached.
+  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-protocol_whitelist', 'file,http,https,tcp,tls']
   if (absToken) args.push('-headers', `Authorization: Bearer ${absToken}\r\n`)
   args.push(
     '-ss',
@@ -108,7 +111,10 @@ export function needsReencode(probe) {
 // one pass. Used for books whose audio needs converting (see needsReencode):
 // such books are planned in short parts, so each one is ready in seconds.
 export function transcodeArgs({ sourceUrl, absToken, start, end, outPath, channels }) {
-  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y']
+  // Input protocols limited to what a direct ABS file read needs, so a crafted
+  // media file (playlist, concat list) can't make ffmpeg open other URLs with
+  // the bearer header attached.
+  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-protocol_whitelist', 'file,http,https,tcp,tls']
   if (absToken) args.push('-headers', `Authorization: Bearer ${absToken}\r\n`)
   const ch = Math.min(Math.max(Number(channels) || 2, 1), 2)
   args.push(
@@ -146,6 +152,7 @@ export function spawnProbe(filePath, absToken = '') {
     const child = spawn(
       process.env.HS_FFPROBE_PATH || 'ffprobe',
       [
+        '-protocol_whitelist', 'file,http,https,tcp,tls',
         ...(absToken ? ['-headers', `Authorization: Bearer ${absToken}\r\n`] : []),
         '-v',
         'error',
