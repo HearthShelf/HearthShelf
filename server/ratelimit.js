@@ -87,3 +87,29 @@ export async function consume(serverId, userId, limitStr, scope = '') {
     period: limit.period,
   }
 }
+
+// Atomically take one unit, refusing when the bucket is already full. Unlike
+// check() + consume(), there is no window between "allowed?" and "charged" for
+// concurrent requests to slip through: the conditional UPSERT only increments
+// while count < max, and rowsAffected says whether it did. Use this BEFORE any
+// billable work, and do not refund on failure (a failed AI call still cost).
+export async function reserve(serverId, userId, limitStr, scope = '') {
+  const limit = parseLimit(limitStr)
+  if (!limit) return { allowed: true, limit: null, remaining: null, period: null }
+  if (limit.max <= 0) return { allowed: false, limit: 0, remaining: 0, period: limit.period }
+  const key = bucketKey(userId, limit.period, scope)
+  await ensure()
+  const r = await db.execute({
+    sql: `INSERT INTO rate_limits (server_id, user_id, period_key, count) VALUES (?, ?, ?, 1)
+          ON CONFLICT (server_id, user_id, period_key) DO UPDATE SET count = count + 1
+          WHERE rate_limits.count < ?`,
+    args: [serverId, userId, key, limit.max],
+  })
+  const used = await readCount(serverId, userId, key)
+  return {
+    allowed: r.rowsAffected > 0,
+    limit: limit.max,
+    remaining: Math.max(0, limit.max - used),
+    period: limit.period,
+  }
+}

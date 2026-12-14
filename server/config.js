@@ -57,7 +57,7 @@ async function ensureRow() {
       // Empty editable defaults; env (if any) overrides at read time.
       await db.execute({
         sql: `INSERT INTO ai_config (id, provider, model, api_key, base_url, ai_limit, enabled, discover_enabled, updated_at)
-              VALUES (1, NULL, NULL, NULL, NULL, 'off', 1, 1, ?)`,
+              VALUES (1, NULL, NULL, NULL, NULL, '20/day', 1, 1, ?)`,
         args: [Date.now()],
       })
     }

@@ -12,12 +12,37 @@ import {
   providerInfo,
   resetCopilotRuntime,
 } from '../providers.js'
-import { check, consume } from '../ratelimit.js'
+import { check, reserve } from '../ratelimit.js'
 import { clearApiKey, getConfig, setConfig, publicConfig } from '../config.js'
 import { getCopilotLogin, markCopilotConnected, startCopilotLogin } from '../copilotAuth.js'
 import * as store from '../store.js'
 
 // Extract the first {...} block and validate the QuestGiver result shape.
+
+// Server-wide ceiling on AI calls, across every user, so a provider key cannot
+// be run up without bound even when per-user limits are off. QG_SERVER_LIMIT
+// takes the same "N/hour|day|week|month" form ("off" disables it).
+const SERVER_LIMIT = (process.env.QG_SERVER_LIMIT || '').trim() || '500/day'
+const SERVER_BUCKET = '__server__'
+
+// One AI call in flight per user. Per process, which is the whole server.
+const inFlight = new Set()
+
+// Admit one billable AI call: per-user concurrency, then the per-user budget,
+// then the server-wide budget, each charged atomically up front. Returns null
+// when admitted, or the [status, body] to answer with.
+async function admitAiCall(ctx, cfg) {
+  const who = `${ctx.serverId}:${ctx.userId}`
+  if (inFlight.has(who)) return [429, { error: 'busy' }]
+  const rate = await reserve(ctx.serverId, ctx.userId, cfg.limit)
+  if (!rate.allowed) {
+    return [429, { error: 'rate_limited', limit: rate.limit, remaining: 0, period: rate.period }]
+  }
+  const fleet = await reserve(ctx.serverId, SERVER_BUCKET, SERVER_LIMIT, 'server')
+  if (!fleet.allowed) return [429, { error: 'server_limit', period: fleet.period }]
+  return { rate }
+}
+
 export function parseResult(text) {
   const m = text && text.match(/\{[\s\S]*\}/)
   if (!m) throw new Error('no json in model output')
@@ -178,17 +203,6 @@ export async function handleQuestGiver(req, res, url, ctx) {
     if (!cfg.enabled) return (json(res, 403, { error: 'feature_disabled' }), true)
     if (!(await isProviderConfigured())) return (json(res, 503, { error: 'ai_unavailable' }), true)
 
-    const rate = await check(ctx.serverId, ctx.userId, cfg.limit)
-    if (!rate.allowed) {
-      json(res, 429, {
-        error: 'rate_limited',
-        limit: rate.limit,
-        remaining: 0,
-        period: rate.period,
-      })
-      return true
-    }
-
     let prompt
     try {
       const body = JSON.parse(await readBody(req))
@@ -196,17 +210,23 @@ export async function handleQuestGiver(req, res, url, ctx) {
     } catch {
       return (json(res, 400, { error: 'invalid_body' }), true)
     }
-    if (typeof prompt !== 'string' || prompt.length < 10) {
+    if (typeof prompt !== 'string' || prompt.length < 10 || prompt.length > 12_000) {
       return (json(res, 400, { error: 'invalid_prompt' }), true)
     }
 
+    const admitted = await admitAiCall(ctx, cfg)
+    if (Array.isArray(admitted)) return (json(res, admitted[0], admitted[1]), true)
+    const who = `${ctx.serverId}:${ctx.userId}`
+    inFlight.add(who)
     try {
-      const text = await complete(prompt)
-      const result = parseResult(text)
-      const after = await consume(ctx.serverId, ctx.userId, cfg.limit)
-      json(res, 200, { ...result, engine: 'ai', remaining: after.remaining, limit: after.limit })
+      const result = parseResult(await complete(prompt))
+      const { rate } = admitted
+      json(res, 200, { ...result, engine: 'ai', remaining: rate.remaining, limit: rate.limit })
     } catch (err) {
-      json(res, 502, { error: 'ai_error', detail: String(err).slice(0, 200) })
+      console.error('[questgiver] recommend failed:', err)
+      json(res, 502, { error: 'ai_error' })
+    } finally {
+      inFlight.delete(who)
     }
     return true
   }
@@ -216,19 +236,6 @@ export async function handleQuestGiver(req, res, url, ctx) {
     const cfg = await getConfig()
     if (!cfg.enabled) return (json(res, 403, { error: 'feature_disabled' }), true)
     if (!(await isProviderConfigured())) return (json(res, 503, { error: 'ai_unavailable' }), true)
-
-    const rate = await check(ctx.serverId, ctx.userId, cfg.limit)
-    if (!rate.allowed) {
-      return (
-        json(res, 429, {
-          error: 'rate_limited',
-          limit: rate.limit,
-          remaining: 0,
-          period: rate.period,
-        }),
-        true
-      )
-    }
 
     let prompt
     try {
@@ -241,12 +248,19 @@ export async function handleQuestGiver(req, res, url, ctx) {
       return (json(res, 400, { error: 'invalid_prompt' }), true)
     }
 
+    const admitted = await admitAiCall(ctx, cfg)
+    if (Array.isArray(admitted)) return (json(res, admitted[0], admitted[1]), true)
+    const who = `${ctx.serverId}:${ctx.userId}`
+    inFlight.add(who)
     try {
       const result = parseAssessment(await complete(prompt))
-      const after = await consume(ctx.serverId, ctx.userId, cfg.limit)
-      return (json(res, 200, { ...result, remaining: after.remaining, limit: after.limit }), true)
+      const { rate } = admitted
+      return (json(res, 200, { ...result, remaining: rate.remaining, limit: rate.limit }), true)
     } catch (err) {
-      return (json(res, 502, { error: 'ai_error', detail: String(err).slice(0, 200) }), true)
+      console.error('[questgiver] assess failed:', err)
+      return (json(res, 502, { error: 'ai_error' }), true)
+    } finally {
+      inFlight.delete(who)
     }
   }
 

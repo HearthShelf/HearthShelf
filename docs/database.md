@@ -101,7 +101,11 @@ a field editable again, remove its env var and restart.
 
 - `ai_config` - fields `QG_PROVIDER`, `QG_MODEL`, `QG_API_KEY`, `QG_BASE_URL`,
   `QG_LIMIT`, `QG_ENABLED`, `DISCOVER_ENABLED`; edited on the admin
-  **QuestGiver** page.
+  **QuestGiver** page. New installs start at `20/day` per user. Every AI call is
+  also counted against a server-wide ceiling, `QG_SERVER_LIMIT` (env only,
+  default `500/day`, `off` to disable), and each user may have one AI call in
+  flight at a time. Calls are charged before the provider is contacted and are
+  not refunded if it fails.
 - `integrations_config` - fields `RMAB_URL`, `RMAB_LOGIN_TOKEN`,
   `AUDPLEXUS_URL`, `AUDPLEXUS_KEY`, `AUDIBLE_REGION`; edited on the admin
   **Integrations** page.

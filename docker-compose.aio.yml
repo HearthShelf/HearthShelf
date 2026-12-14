@@ -25,7 +25,7 @@ services:
       - QG_MODEL=${QG_MODEL:-}
       - QG_API_KEY=${QG_API_KEY:-}
       - QG_BASE_URL=${QG_BASE_URL:-}
-      - QG_LIMIT=${QG_LIMIT:-off}
+      - QG_LIMIT=${QG_LIMIT:-}
       - QG_ENABLED=${QG_ENABLED:-true}
       - DISCOVER_ENABLED=${DISCOVER_ENABLED:-true}
       # HearthShelf's own state (settings sync, QuestGiver config/history).
