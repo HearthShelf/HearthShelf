@@ -36,8 +36,9 @@ COPY server/package*.json ./
 RUN npm ci --omit=dev
 
 # Pull the official ABS image so the aio stage can copy its runtime out of it.
-# Pinned by the same tag self-hosters would run; bump deliberately.
-FROM ghcr.io/advplyr/audiobookshelf:latest AS abs
+# Pinned to a version AND its digest, so a moved or replaced tag can never change
+# what ships inside the AIO image. Dependabot (docker ecosystem) proposes bumps.
+FROM ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed AS abs
 
 # --- slim: HearthShelf only (default target) -------------------------------
 
