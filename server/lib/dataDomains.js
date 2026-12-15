@@ -311,6 +311,20 @@ export const DATA_DOMAINS = [
     userRefs: ['user_achievements.user_id'],
   },
   {
+    // Who requested each ReadMeABook download. Request ids belong to the RMAB
+    // instance, so the rows mean nothing on another box: skip on merge.
+    key: 'rmab-request-owners',
+    tables: ['rmab_request_owners'],
+    files: null,
+    scope: 'user',
+    secretColumns: {},
+    backup: 'always',
+    userExport: false,
+    merge: 'skip',
+    itemRefs: [],
+    userRefs: ['rmab_request_owners.user_id'],
+  },
+  {
     key: 'rate-limits',
     tables: ['rate_limits'],
     files: null,

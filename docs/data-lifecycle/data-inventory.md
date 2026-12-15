@@ -93,6 +93,7 @@ From `server/db.js` (verified 2026-07-03). Scope legend: **U** = per-user
 | `qg_feedback`, `qg_monthly`, `qg_runs` | U | - | Discover/QuestGiver state (votes, not ratings); merge = LWW / union, low stakes |
 | `popular_signals`, `series_roster` | S | - | Aggregates; re-derivable, back up as convenience |
 | `rate_limits` | U | - | Do not merge; reset on migration is fine |
+| `rmab_request_owners` | U | - | Which user made each ReadMeABook request (RMAB sees one shared account). Ids are RMAB's, meaningless on another box: do not merge |
 | `community_config` | I | - | Instance policy |
 | `ai_config` | I | `api_key`, `base_url` | Env-overrides-DB per field |
 | `integrations_config` | I | `rmab_login_token`, `audplexus_key` | Env-overrides-DB per field |

@@ -117,6 +117,16 @@ const SCHEMA = [
      items_json TEXT NOT NULL,
      PRIMARY KEY (server_id, date)
    )`,
+  // Who asked for each ReadMeABook request. RMAB only sees HearthShelf's one
+  // shared service account, so ownership is tracked here and enforced by
+  // routes/rmab.js (owner or admin may view, cancel or retry a request).
+  `CREATE TABLE IF NOT EXISTS rmab_request_owners (
+     server_id  TEXT NOT NULL DEFAULT 'local',
+     request_id TEXT NOT NULL,
+     user_id    TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (server_id, request_id)
+   )`,
   `CREATE TABLE IF NOT EXISTS rate_limits (
      server_id  TEXT NOT NULL DEFAULT 'local',
      user_id    TEXT NOT NULL,
