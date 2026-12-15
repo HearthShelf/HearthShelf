@@ -73,8 +73,32 @@ fi
 # rate limit, and ABS_SERVER_URL from the environment. nginx proxies /hs/* to it
 # on localhost:8080. If it exits, nginx still serves the SPA (the client falls
 # back to the heuristic recommender when /hs is unreachable).
+#
+# It runs as the unprivileged `hearthshelf` user. Its data folder may come from
+# an older image where everything ran as root, so hand it over first (only when
+# the folder's owner differs, so a large parts cache is not re-walked each boot).
+# If ABS's database is mounted but that user cannot read it (a 0600 file on the
+# host), keep running as root rather than silently losing the leaderboard.
 if [ -f /app/server/index.js ]; then
-  QG_PORT=8080 node /app/server/index.js &
+  # One data folder for everything the backend keeps (some modules default to
+  # /config when this is unset, which the unprivileged user cannot write).
+  export QG_DATA_DIR="${QG_DATA_DIR:-/app/data}"
+  HS_DATA_DIR="${QG_DATA_DIR}"
+  mkdir -p "${HS_DATA_DIR}"
+  RUN_AS="hearthshelf"
+  ABS_DB="${HS_ABS_DB_PATH:-/config/absdatabase.sqlite}"
+  if [ -e "${ABS_DB}" ] && ! su-exec hearthshelf test -r "${ABS_DB}"; then
+    echo "[hearthshelf] ${ABS_DB} is not readable by the hearthshelf user; running the backend as root."
+    RUN_AS=""
+  fi
+  if [ -n "${RUN_AS}" ]; then
+    if [ "$(stat -c %U "${HS_DATA_DIR}")" != "hearthshelf" ]; then
+      chown -R hearthshelf:hearthshelf "${HS_DATA_DIR}"
+    fi
+    QG_PORT=8080 su-exec hearthshelf node /app/server/index.js &
+  else
+    QG_PORT=8080 node /app/server/index.js &
+  fi
 fi
 
 exec "$@"

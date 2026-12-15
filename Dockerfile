@@ -48,11 +48,14 @@ FROM nginx:alpine AS slim
 # stage), so Alpine's stock nodejs is fine - no runtime TypeScript, no Node major
 # floor. ffmpeg cuts very long single-file audiobooks into ready-made parts for
 # phones and cars (server/routes/parts.js); stream copy only, never re-encoding.
-RUN apk add --no-cache nodejs ffmpeg util-linux-misc ca-certificates
+RUN apk add --no-cache nodejs ffmpeg util-linux-misc ca-certificates su-exec
 # The backend reads its copy of ABS's database through node:sqlite
 # (server/lib/absReplica.js). Fail the build, not a running box, if a future
 # base image ships a Node without it.
 RUN node -e "require('node:sqlite')"
+# The backend runs as this unprivileged user (docker-entrypoint.sh). nginx keeps
+# its usual root master with unprivileged workers.
+RUN addgroup -S hearthshelf && adduser -S -D -H -G hearthshelf hearthshelf
 
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx/default.conf /etc/nginx/templates/default.conf.template
