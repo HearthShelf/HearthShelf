@@ -24,6 +24,8 @@ import {
   getUserCurrentListen,
   getUserFinishedBooks,
   getYearsInReviewForUser,
+  getViewerAccess,
+  canSeeItem,
 } from '../lib/absdb.js'
 import { getExplicitSharePrefs } from '../settings.js'
 import { getCommunityConfig, setCommunityConfig } from '../community.js'
@@ -100,6 +102,9 @@ export async function handleSocial(req, res, url, ctx) {
       }
       const id = url.searchParams.get('libraryItemId') || ''
       if (!id) return (json(res, 400, { error: 'missing_libraryItemId' }), true)
+      if (!canSeeItem(await getViewerAccess(ctx.userId), id)) {
+        return (json(res, 200, { available: true, users: [] }), true)
+      }
       const [rows, explicit, community] = await Promise.all([
         getActiveListeners([id], LISTENING_CUTOFF_MS),
         getExplicitSharePrefs(ctx.serverId, 'shareCurrentlyListening'),
@@ -118,9 +123,11 @@ export async function handleSocial(req, res, url, ctx) {
       } catch {
         return (json(res, 400, { error: 'invalid_body' }), true)
       }
-      const ids = Array.isArray(body?.libraryItemIds) ? body.libraryItemIds : null
+      let ids = Array.isArray(body?.libraryItemIds) ? body.libraryItemIds : null
       if (!ids) return (json(res, 400, { error: 'missing_libraryItemIds' }), true)
       if (ids.length > MAX_BULK_IDS) return (json(res, 400, { error: 'too_many_ids' }), true)
+      const viewerAccess = await getViewerAccess(ctx.userId)
+      ids = ids.filter((id) => canSeeItem(viewerAccess, id))
       const [rows, explicit, community] = await Promise.all([
         getActiveListeners(ids, LISTENING_CUTOFF_MS),
         getExplicitSharePrefs(ctx.serverId, 'shareCurrentlyListening'),
@@ -180,7 +187,10 @@ export async function handleSocial(req, res, url, ctx) {
       ctx.userId,
     )
 
-    const [me, target, listening, finished, myFinished, yearsInReview] = await Promise.all([
+    // Only what the VIEWER may see in ABS (library, tag, explicit limits): the
+    // database reads below know nothing about who is looking.
+    const access = isMe ? null : await getViewerAccess(ctx.userId)
+    const [me, target, listeningRaw, finishedRaw, myFinished, yearsInReview] = await Promise.all([
       getUserCompareStats(ctx.userId, yearStart),
       getUserCompareStats(targetUserId, yearStart),
       listeningShared ? getUserCurrentListen(targetUserId, LISTENING_CUTOFF_MS) : null,
@@ -192,8 +202,11 @@ export async function handleSocial(req, res, url, ctx) {
       readShared && !isMe ? getUserFinishedBooks(ctx.userId) : [],
       // Same gate as `finished`: a per-year recap of someone's reading is the
       // same data shareReadBooks protects, just aggregated.
-      readShared ? getYearsInReviewForUser(targetUserId) : [],
+      readShared ? getYearsInReviewForUser(targetUserId, access?.mediaIds ?? null) : [],
     ])
+    const listening =
+      listeningRaw && canSeeItem(access, listeningRaw.libraryItemId) ? listeningRaw : null
+    const finished = (finishedRaw ?? []).filter((b) => canSeeItem(access, b.libraryItemId))
     if (!target) return (json(res, 404, { error: 'user_not_found' }), true)
 
     // Mark the overlap server-side so the UI can render "you both finished this"
@@ -346,6 +359,9 @@ export async function handleSocial(req, res, url, ctx) {
       }
       const id = url.searchParams.get('libraryItemId') || ''
       if (!id) return (json(res, 400, { error: 'missing_libraryItemId' }), true)
+      if (!canSeeItem(await getViewerAccess(ctx.userId), id)) {
+        return (json(res, 200, { available: true, users: [] }), true)
+      }
       const [users, explicit, community] = await Promise.all([
         getFinishedUsers(id),
         getExplicitSharePrefs(ctx.serverId),
@@ -368,9 +384,11 @@ export async function handleSocial(req, res, url, ctx) {
       } catch {
         return (json(res, 400, { error: 'invalid_body' }), true)
       }
-      const ids = Array.isArray(body?.libraryItemIds) ? body.libraryItemIds : null
+      let ids = Array.isArray(body?.libraryItemIds) ? body.libraryItemIds : null
       if (!ids) return (json(res, 400, { error: 'missing_libraryItemIds' }), true)
       if (ids.length > MAX_BULK_IDS) return (json(res, 400, { error: 'too_many_ids' }), true)
+      const viewerAccess = await getViewerAccess(ctx.userId)
+      ids = ids.filter((id) => canSeeItem(viewerAccess, id))
       const [grouped, explicitRead, explicitListening, community] = await Promise.all([
         getFinishedUsersBulk(ids),
         getExplicitSharePrefs(ctx.serverId, 'shareReadBooks'),
@@ -402,6 +420,9 @@ export async function handleSocial(req, res, url, ctx) {
     }
     const id = url.searchParams.get('libraryItemId') || ''
     if (!id) return (json(res, 400, { error: 'missing_libraryItemId' }), true)
+    if (!canSeeItem(await getViewerAccess(ctx.userId), id)) {
+      return (json(res, 200, { available: true, count: 0 }), true)
+    }
     const count = await getFinishedCount(id)
     return (json(res, 200, { available: true, count }), true)
   }
@@ -417,9 +438,11 @@ export async function handleSocial(req, res, url, ctx) {
     } catch {
       return (json(res, 400, { error: 'invalid_body' }), true)
     }
-    const ids = Array.isArray(body?.libraryItemIds) ? body.libraryItemIds : null
+    let ids = Array.isArray(body?.libraryItemIds) ? body.libraryItemIds : null
     if (!ids) return (json(res, 400, { error: 'missing_libraryItemIds' }), true)
     if (ids.length > MAX_BULK_IDS) return (json(res, 400, { error: 'too_many_ids' }), true)
+    const viewerAccess = await getViewerAccess(ctx.userId)
+    ids = ids.filter((id) => canSeeItem(viewerAccess, id))
     const counts = await getFinishedCountsBulk(ids)
     return (json(res, 200, { available: true, counts }), true)
   }

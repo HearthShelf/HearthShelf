@@ -611,11 +611,12 @@ export async function getTopFinishedNarratorForUser(userId) {
 // Note ABS overwrites finishedAt on a re-finish and keeps no completion history
 // (see the comment on getDailyFinished), so a re-read counts only toward the
 // year of its most recent finish.
-export async function getYearsInReviewForUser(userId) {
+export async function getYearsInReviewForUser(userId, allowedMediaIds = null) {
   if (!userId) return []
   const c = await ensureClient()
   if (!c) return []
-  return cached(`yearsInReview:${userId}`, async () => {
+  // Filtered results are per viewer, so they are not cached under the shared key.
+  const run = async () => {
     try {
       const res = await c.execute({
         sql: `
@@ -640,6 +641,7 @@ export async function getYearsInReviewForUser(userId) {
       // and both start with YYYY (see the note on getUserCompareStats).
       const byYear = new Map()
       for (const row of res.rows) {
+        if (allowedMediaIds && !allowedMediaIds.has(String(row.bookId))) continue
         const raw = row.finishedAt == null ? '' : String(row.finishedAt)
         const year = raw.slice(0, 4)
         if (!/^\d{4}$/.test(year)) continue
@@ -749,7 +751,8 @@ export async function getYearsInReviewForUser(userId) {
     } catch {
       return []
     }
-  })
+  }
+  return allowedMediaIds ? run() : cached(`yearsInReview:${userId}`, run)
 }
 
 // Resolve a book by its media id (books.id, = mediaProgresses.mediaItemId) to its
@@ -1055,6 +1058,90 @@ export async function getUserCompareStats(userId, yearStart = null) {
       return null
     }
   })
+}
+
+// --- Viewer access (library + tag + explicit permissions) -------------------
+//
+// ABS hides items from a user by library (librariesAccessible), by tag
+// (itemTagsSelected, as an allow- or deny-list) and by the explicit flag. Social
+// features read other users' progress straight from the database, which knows
+// nothing of the VIEWER, so every list of items shown to someone must be
+// filtered through this first. Mirrors User.checkCanAccessLibraryItem in ABS.
+//
+// Returns null when the viewer can see everything (no filtering needed), else
+// { itemIds, mediaIds } Sets of the book items they may see. A viewer we cannot
+// read (unknown user, bad JSON, db error) sees nothing.
+function parseJsonArray(v) {
+  if (Array.isArray(v)) return v
+  if (typeof v !== 'string' || !v) return []
+  try {
+    const out = JSON.parse(v)
+    return Array.isArray(out) ? out : []
+  } catch {
+    return []
+  }
+}
+
+export async function getViewerAccess(viewerUserId) {
+  const empty = { itemIds: new Set(), mediaIds: new Set() }
+  if (!viewerUserId) return empty
+  const c = await ensureClient()
+  if (!c) return empty
+  return cached(`viewerAccess:${viewerUserId}`, async () => {
+    try {
+      const u = await c.execute({
+        sql: `SELECT type, isActive, permissions FROM users WHERE id = ?`,
+        args: [viewerUserId],
+      })
+      const row = u.rows[0]
+      if (!row || row.isActive === 0) return empty
+      let perms = {}
+      try {
+        perms = JSON.parse(String(row.permissions ?? '{}')) || {}
+      } catch {
+        return empty
+      }
+      const allLibraries = !!perms.accessAllLibraries
+      const allTags = !!perms.accessAllTags
+      const explicitOk = !!perms.accessExplicitContent
+      if (allLibraries && allTags && explicitOk) return null
+
+      const libraries = new Set(parseJsonArray(perms.librariesAccessible).map(String))
+      const tagsSelected = parseJsonArray(perms.itemTagsSelected).map(String)
+      const tagsDenylist = !!perms.selectedTagsNotAccessible
+      const res = await c.execute(
+        `SELECT li.id AS itemId, li.mediaId AS mediaId, li.libraryId AS libraryId,
+                b.explicit AS explicit, b.tags AS tags
+           FROM libraryItems li
+           JOIN books b ON b.id = li.mediaId
+          WHERE li.mediaType = 'book'`,
+      )
+      const itemIds = new Set()
+      const mediaIds = new Set()
+      for (const r of res.rows) {
+        if (!allLibraries && !libraries.has(String(r.libraryId))) continue
+        if (Number(r.explicit) && !explicitOk) continue
+        if (!allTags) {
+          const tags = parseJsonArray(r.tags).map(String)
+          const ok = tagsDenylist
+            ? tags.every((t) => !tagsSelected.includes(t))
+            : tags.some((t) => tagsSelected.includes(t))
+          if (!ok) continue
+        }
+        itemIds.add(String(r.itemId))
+        mediaIds.add(String(r.mediaId))
+      }
+      return { itemIds, mediaIds }
+    } catch (err) {
+      appLog.error('absdb', `viewerAccess failed for ${viewerUserId}: ${err?.message ?? err}`)
+      return empty
+    }
+  })
+}
+
+/** True when `access` (from getViewerAccess) lets the viewer see this item. */
+export function canSeeItem(access, libraryItemId) {
+  return access === null || access.itemIds.has(String(libraryItemId))
 }
 
 // --- Profile (for /hs/social/profile) ---------------------------------------
