@@ -17,6 +17,7 @@
 // verified email into a per-user ABS API key. See lib/hosted.js. Either mode
 // returns the same ctx shape, so route handlers don't care which is active.
 
+import { createHash } from 'node:crypto'
 import { getServerId } from '../db.js'
 import { resolveHostedContext } from './hosted.js'
 
@@ -139,16 +140,42 @@ async function resolveAppContext(req) {
   }
 }
 
+// Who a bearer token belongs to, remembered briefly so a burst of /hs requests
+// does not cost ABS one full /api/me (the user's whole progress list) each.
+// Only successful answers are kept, keyed by a hash of the token, and for a
+// short time, so a revoked token or a changed account type takes effect within
+// ME_CACHE_MS.
+const ME_CACHE_MS = 30_000
+const ME_CACHE_MAX = 1000
+const meCache = new Map()
+
+function tokenKey(token) {
+  return createHash('sha256').update(token).digest('base64url')
+}
+
+async function absMe(token) {
+  const key = tokenKey(token)
+  const hit = meCache.get(key)
+  if (hit && Date.now() - hit.at < ME_CACHE_MS) return hit.me
+  if (hit) meCache.delete(key)
+  const res = await fetch(`${ABS_URL}/api/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!res.ok) return null
+  const body = await res.json()
+  if (!body?.id) return null
+  const me = { id: body.id, username: body.username, type: body.type }
+  if (meCache.size >= ME_CACHE_MAX) meCache.delete(meCache.keys().next().value)
+  meCache.set(key, { me, at: Date.now() })
+  return me
+}
+
 async function resolveSelfHosted(req) {
   const token = bearer(req)
   if (!token || !ABS_URL) return null
   try {
-    const res = await fetch(`${ABS_URL}/api/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!res.ok) return null
-    const me = await res.json()
-    if (!me?.id) return null
+    const me = await absMe(token)
+    if (!me) return null
     const serverId = await getServerId()
     return {
       absUrl: ABS_URL,
