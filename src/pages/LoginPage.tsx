@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/useAuth'
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig'
-import { absRequest } from '@/api/client'
+import { absRequest, ABSRequestError } from '@/api/client'
 import { openIdInitUrl } from '@/api/auth'
 import { markSignInStarted } from '@/lib/signInIntent'
 import type { ABSStatusResponse } from '@/api/types'
@@ -86,8 +86,12 @@ export function LoginPage() {
     try {
       await signIn(username, password)
       navigate('/', { replace: true })
-    } catch {
-      setError('Login failed. Check your username and password.')
+    } catch (err) {
+      setError(
+        err instanceof ABSRequestError && err.status === 429
+          ? 'Too many sign-in attempts. Wait a minute and try again.'
+          : 'Login failed. Check your username and password.',
+      )
     } finally {
       setSubmitting(false)
     }

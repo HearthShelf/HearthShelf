@@ -69,6 +69,7 @@ http {
     sendfile        on;
     keepalive_timeout  65;
     include /etc/nginx/conf.d/00-hs-log-format.conf;
+    include /etc/nginx/conf.d/01-hs-rate-limit.conf;
     access_log /var/log/nginx/access.log hs_noquery;
 
     # Maps + CORS the server blocks rely on (rendered into conf.d by the entrypoint).

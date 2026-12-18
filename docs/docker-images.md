@@ -103,3 +103,22 @@ ceiling is 20 MB per file, 60 MB in total. Set the env var to raise or lower it.
 Separately, both compose files cap what Docker itself keeps on the host
 (`max-size: 10m`, `max-file: 3` - a 30 MB ceiling per service). Remove the
 `logging:` block to go back to Docker's unbounded default.
+
+## Sign-in rate limit (both images)
+
+Since 2.38, ABS counts failed password logins in one server-wide bucket that
+ignores the client's address: 40 failures in 10 minutes and every `/login` is
+refused, correct passwords included. On a public host that lets anyone lock every
+user out, and with them HearthShelf's own setup and key-recovery logins.
+
+So nginx limits password sign-in per visitor before ABS sees it
+(`nginx/rate-limit.conf`, applied to `/login` and the SPA's `/abs-api/login`):
+5 quick tries, then one every 20 seconds, answering `429` past that. That is at
+most ~35 attempts per 10 minutes from one address, below ABS's 40, so one source
+cannot empty the shared bucket. HearthShelf's backend logs in to ABS directly,
+not through nginx, so it is never limited here.
+
+The aio image restores the real client address from PROXY protocol. If you put
+your own reverse proxy in front of either image without forwarding the client
+address (`set_real_ip_from` / `real_ip_header`), every visitor shares one
+allowance, which is still no stricter than ABS's own limit.

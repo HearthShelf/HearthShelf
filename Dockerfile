@@ -65,6 +65,7 @@ COPY nginx/cors-map.conf /etc/nginx/templates/cors-map.conf.template
 COPY nginx/cors-headers.conf /etc/nginx/cors-headers.conf
 COPY nginx/security-headers.conf /etc/nginx/security-headers.conf
 COPY nginx/log-format.conf /etc/nginx/conf.d/00-hs-log-format.conf
+COPY nginx/rate-limit.conf /etc/nginx/conf.d/01-hs-rate-limit.conf
 # QuestGiver backend + its node_modules (libSQL driver + the @hearthshelf/core
 # file: dep, which resolves to the compiled dist for the Auto queue compute).
 COPY --from=builder /app/packages/core /app/packages/core
@@ -112,6 +113,7 @@ COPY nginx/cors-map.conf /etc/nginx/templates/cors-map.conf.template
 COPY nginx/cors-headers.conf /etc/nginx/cors-headers.conf
 COPY nginx/security-headers.conf /etc/nginx/security-headers.conf
 COPY nginx/log-format.conf /etc/nginx/conf.d/00-hs-log-format.conf
+COPY nginx/rate-limit.conf /etc/nginx/conf.d/01-hs-rate-limit.conf
 # hs.direct automatic HTTPS: the :443 nginx templates. Cert acquisition itself is
 # done by the HearthShelf backend (server/lib/hsdirect.js) at pairing time, since
 # the control-plane credentials only exist after pairing. The entrypoint enables

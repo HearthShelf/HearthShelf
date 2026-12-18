@@ -46,6 +46,12 @@ server {
         proxy_pass ${ABS_SERVER_URL};
         include /etc/nginx/hsdirect_abs_proxy.conf;
     }
+    location = /abs-api/login {
+        limit_req zone=hs_login burst=5 nodelay; limit_req_status 429;
+        rewrite ^ /login break;
+        proxy_pass ${ABS_SERVER_URL};
+        include /etc/nginx/hsdirect_abs_proxy.conf;
+    }
     location /abs-socket/ {
         rewrite ^/abs-socket/(.*) /$1 break;
         proxy_pass ${ABS_SERVER_URL};
@@ -65,7 +71,7 @@ server {
         include /etc/nginx/hsdirect_abs_proxy.conf;
     }
 
-    location = /login    { proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
+    location = /login    { limit_req zone=hs_login burst=5 nodelay; limit_req_status 429; proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
     location = /logout   { proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
     location = /status   { proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
     location = /healthcheck { proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
