@@ -93,6 +93,8 @@ export interface SettingsState {
   // Playback
   scrubber: ScrubberScope
   defaultSpeed: number
+  // Starting speed per library, overriding defaultSpeed: { [libraryId]: rate }.
+  librarySpeeds: Record<string, number>
   skipForward: number
   skipForwardCustom: number
   skipBack: number
@@ -246,6 +248,7 @@ export const useSettingsStore = create<SettingsState>()(
       // Playback
       scrubber: 'chapter',
       defaultSpeed: 1,
+      librarySpeeds: {},
       skipForward: 30,
       skipForwardCustom: 45,
       skipBack: 15,

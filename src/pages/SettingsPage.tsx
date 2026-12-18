@@ -13,7 +13,7 @@ import { useQueueStore } from '@/store/queueStore'
 import { useActiveLibrary } from '@/hooks/useActiveLibrary'
 import { usePointerReorder } from '@/hooks/usePointerReorder'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getPlaylists, libraryKeys } from '@/api/libraries'
+import { getLibraries, getPlaylists, libraryKeys } from '@/api/libraries'
 import { getMe, changePassword, meKeys } from '@/api/me'
 import { getCommunityConfig, socialKeys } from '@/api/social'
 import {
@@ -411,6 +411,20 @@ export function SettingsPage() {
   // Typed setter shorthand.
   const put = <K extends keyof SettingsState>(k: K, v: SettingsState[K]) =>
     set(k as never, v as never)
+
+  // Libraries, for the per-library starting speed rows.
+  const { data: librariesData } = useQuery({
+    queryKey: libraryKeys.all,
+    queryFn: getLibraries,
+    staleTime: 5 * 60 * 1000,
+  })
+  const libraries = librariesData?.libraries ?? []
+  const setLibrarySpeed = (libraryId: string, value: string) => {
+    const next = { ...s.librarySpeeds }
+    if (value === 'default') delete next[libraryId]
+    else next[libraryId] = Number(value)
+    put('librarySpeeds', next)
+  }
 
   // Notification prefs are one structured value (see HSNotifyPrefs): global
   // delivery channels plus per-type opt-ins. These three helpers patch it.
@@ -822,6 +836,31 @@ export function SettingsPage() {
                     />
                   }
                 />{' '}
+                {libraries.length > 1 &&
+                  libraries.map((lib) => {
+                    const own = s.librarySpeeds[lib.id]
+                    const presets = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+                    const values = own != null && !presets.includes(own) ? [...presets, own] : presets
+                    return (
+                      <SetRow
+                        key={lib.id}
+                        title={`Starting speed: ${lib.name}`}
+                        desc="New books in this library start here instead of the default speed."
+                        control={
+                          <SelectField
+                            value={own != null ? String(own) : 'default'}
+                            onChange={(v) => setLibrarySpeed(lib.id, v)}
+                            options={[
+                              { value: 'default', label: `Default (${s.defaultSpeed}x)` },
+                              ...values
+                                .sort((x, y) => x - y)
+                                .map((r) => ({ value: String(r), label: `${r}x` })),
+                            ]}
+                          />
+                        }
+                      />
+                    )
+                  })}
                 <SetRow
                   title="Scrubber"
                   desc="Drag through the current chapter, or scrub the whole book on one bar."

@@ -4,6 +4,8 @@ import type { ABSChapter, ABSAudioTrack, ABSPlaybackSession } from '@/api/types'
 interface PlayerState {
   sessionId: string | null
   libraryItemId: string | null
+  // The book's library, from the play session (picks its starting speed).
+  libraryId: string | null
   title: string | null
   author: string | null
   duration: number
@@ -48,6 +50,7 @@ interface PlayerState {
 const initialState = {
   sessionId: null,
   libraryItemId: null,
+  libraryId: null,
   title: null,
   author: null,
   duration: 0,
@@ -72,6 +75,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({
       sessionId: s.id,
       libraryItemId: s.libraryItemId,
+      libraryId: s.libraryId ?? null,
       title: s.displayTitle,
       author: s.displayAuthor,
       duration: s.duration,

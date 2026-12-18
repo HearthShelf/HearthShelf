@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { startSpeedFor } from '@hearthshelf/core'
 import { usePlayerStore } from '@/store/playerStore'
 import { streamUrl } from '@/api/playback'
 import { useProgress } from '@/hooks/useProgress'
@@ -270,9 +271,12 @@ export function AudioEngine() {
     spareIdxRef.current = -1
     seekedRef.current = false
     if (tracks.length === 0) return
-    // Each new book starts at the default speed (read, not subscribed: changing
-    // the setting mid-book must not reload the book).
-    usePlayerStore.getState().setSpeed(useSettingsStore.getState().defaultSpeed)
+    // Each new book starts at its library's speed, else the default (read, not
+    // subscribed: changing the setting mid-book must not reload the book).
+    const { librarySpeeds, defaultSpeed } = useSettingsStore.getState()
+    usePlayerStore
+      .getState()
+      .setSpeed(startSpeedFor(librarySpeeds, usePlayerStore.getState().libraryId, defaultSpeed))
     const { seekTarget, seekNonce: nonce } = usePlayerStore.getState()
     handledNonceRef.current = nonce
     seekBook(seekTarget)
