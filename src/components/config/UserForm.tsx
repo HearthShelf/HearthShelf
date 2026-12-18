@@ -403,6 +403,13 @@ export function UserForm({
             onToggle={toggleTag}
             empty="No tags in the library yet."
           />
+          {perms.itemTagsSelected.length === 0 &&
+            !(perms as { selectedTagsNotAccessible?: boolean }).selectedTagsNotAccessible && (
+              <p className="hint" style={{ color: 'var(--warn, #c98a3a)', marginTop: 6 }}>
+                With no tags picked, this user will not see any books. Pick at least one tag, or
+                turn on access to all tags.
+              </p>
+            )}
         </div>
       )}
     </Modal>
