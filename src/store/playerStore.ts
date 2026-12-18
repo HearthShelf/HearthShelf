@@ -18,6 +18,9 @@ interface PlayerState {
   // Bumped to ask the audio engine to seek to `seekTarget` (seconds).
   seekTarget: number
   seekNonce: number
+  // Where playback was before the last big jump (a minute or more), offered
+  // for a few seconds as "Undo jump". Cleared by UndoJumpToast.
+  undoPosition: number | null
   // A panel the mini play bar / a note pop asked the full player to open on
   // arrival (chapters / bookmarks / queue / notes / a specific club).
   // Consumed and cleared by PlayerPage. `clubId` targets a specific club when
@@ -38,6 +41,8 @@ interface PlayerState {
   setSpeed: (speed: number) => void
   setVolume: (volume: number) => void
   seek: (time: number) => void
+  undoJump: () => void
+  dismissUndoJump: () => void
   requestPanel: (panel: 'chapters' | 'bookmarks' | 'queue') => void
   // Open the notes pop, optionally scrolled to a note.
   requestNotes: (noteId?: string) => void
@@ -46,6 +51,9 @@ interface PlayerState {
   clearRequestedPanel: () => void
   setSyncError: (error: boolean) => void
 }
+
+// A seek at least this far from the playhead counts as a jump worth undoing.
+const UNDO_JUMP_MIN_SEC = 60
 
 const initialState = {
   sessionId: null,
@@ -62,6 +70,7 @@ const initialState = {
   volume: 1,
   seekTarget: 0,
   seekNonce: 0,
+  undoPosition: null as number | null,
   requestedPanel: null as 'chapters' | 'bookmarks' | 'queue' | 'notes' | 'club' | null,
   requestedClubId: null as string | null,
   requestedNoteId: null as string | null,
@@ -85,6 +94,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       isPlaying: true,
       seekTarget: s.currentTime,
       seekNonce: get().seekNonce + 1,
+      undoPosition: null,
     }),
 
   closeSession: () =>
@@ -106,7 +116,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       seekTarget: time,
       seekNonce: s.seekNonce + 1,
       currentTime: time,
+      undoPosition: Math.abs(time - s.currentTime) >= UNDO_JUMP_MIN_SEC ? s.currentTime : null,
     })),
+  undoJump: () =>
+    set((s) =>
+      s.undoPosition === null
+        ? {}
+        : {
+            seekTarget: s.undoPosition,
+            seekNonce: s.seekNonce + 1,
+            currentTime: s.undoPosition,
+            undoPosition: null,
+          },
+    ),
+  dismissUndoJump: () => set({ undoPosition: null }),
   requestPanel: (requestedPanel) => set({ requestedPanel }),
   requestNotes: (noteId) => set({ requestedPanel: 'notes', requestedNoteId: noteId ?? null }),
   requestClub: (clubId) => set({ requestedPanel: 'club', requestedClubId: clubId }),

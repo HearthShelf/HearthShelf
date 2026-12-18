@@ -5,6 +5,7 @@ import { AppBar } from '@/components/layout/AppBar'
 import { MobileNav } from '@/components/layout/MobileNav'
 import { PlayerBar } from '@/components/player/PlayerBar'
 import { AudioEngine } from '@/components/player/AudioEngine'
+import { UndoJumpToast } from '@/components/player/UndoJumpToast'
 import { NotePopWatcher } from '@/components/social/NotePopWatcher'
 import { ServerHealthWatcher } from '@/components/hosted/ServerHealthWatcher'
 import { useApplySettings } from '@/hooks/useApplySettings'
@@ -56,6 +57,7 @@ export function AppShell() {
       </div>
       {!hideMiniPlayer && <PlayerBar />}
       <AudioEngine />
+      <UndoJumpToast />
       <NotePopWatcher />
       <ServerHealthWatcher />
     </div>
