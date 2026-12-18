@@ -1,3 +1,4 @@
+import { YearReview } from '@/yearReview/YearReview'
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -139,6 +140,7 @@ export function StatsPage() {
         <h1 className="title-xl">Your stats</h1>
       </div>
 
+      <YearReview />
       <div className="hero-stat">
         <div className="label">Total listening time</div>
         <div className="big-num">

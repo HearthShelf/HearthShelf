@@ -1,3 +1,4 @@
+import { YearReview } from '@/yearReview/YearReview'
 import { useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -393,6 +394,7 @@ export function UserProfilePage() {
         </div>
       )}
 
+      {profile.isMe && <YearReview />}
       {!profile.isMe && <ProfileCompare profile={profile} />}
 
       <FinishedShelf profile={profile} onOpen={openBook} />

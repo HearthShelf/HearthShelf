@@ -1,3 +1,4 @@
+import { YearReview } from '@/yearReview/YearReview'
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -1330,6 +1331,7 @@ function AccountSettings() {
 
   return (
     <>
+      <YearReview />
       <div className="cfg-card" style={{ marginBottom: 'var(--s4)' }}>
         <div className="cfg-line">
           <Icon name="account_circle" style={{ color: 'var(--text-muted)' }} />
