@@ -32,6 +32,9 @@ import type { ABSChapter } from '@/api/types'
 import cozyHearth from '@/assets/img/SittingInTheHearth.webp'
 
 type Panel = 'chapters' | 'details' | 'queue' | 'reader' | 'club' | null
+// Show a search box once a book has this many bookmarks.
+const BOOKMARK_SEARCH_THRESHOLD = 6
+
 type Pop = 'speed' | 'sleep' | 'bookmark' | 'recent' | 'notes' | null
 
 function PanelHead({
@@ -615,6 +618,17 @@ export function PlayerPage() {
   }
   const open = panel !== null
 
+  const [bookmarkQuery, setBookmarkQuery] = useState('')
+  // Match the bookmark's name or its time as shown ("1:02:13").
+  const bookmarkNeedle = bookmarkQuery.trim().toLowerCase()
+  const shownBookmarks = bookmarkNeedle
+    ? bookmarks.filter(
+        (b) =>
+          (b.title || '').toLowerCase().includes(bookmarkNeedle) ||
+          formatTimestamp(b.time).includes(bookmarkNeedle),
+      )
+    : bookmarks
+
   const addBookmark = () => {
     const label = formatTimestamp(pos)
     if (bookmarks.some((b) => Math.abs(b.time - pos) < 2)) {
@@ -835,11 +849,22 @@ export function PlayerPage() {
               >
                 <Icon name="bookmark_add" /> Bookmark {formatTimestamp(pos)}
               </button>
+              {bookmarks.length >= BOOKMARK_SEARCH_THRESHOLD && (
+                <input
+                  className="fld"
+                  style={{ width: '100%', marginBottom: 10 }}
+                  placeholder="Find a bookmark"
+                  value={bookmarkQuery}
+                  onChange={(e) => setBookmarkQuery(e.target.value)}
+                />
+              )}
               {bookmarks.length === 0 ? (
                 <div className="pop-empty">No bookmarks yet</div>
+              ) : shownBookmarks.length === 0 ? (
+                <div className="pop-empty">No bookmarks match</div>
               ) : (
                 <div className="pop-scroll">
-                  {bookmarks.map((b) => {
+                  {shownBookmarks.map((b) => {
                     const label = formatTimestamp(b.time)
                     const jump = () => {
                       seek(b.time)
