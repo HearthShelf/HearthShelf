@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { buildRecap, finishedFromProgress, recapPeriod, type RecapKind } from '@hearthshelf/core'
+import { buildRecap, recapPeriod, type RecapFinishedBook, type RecapKind } from '@hearthshelf/core'
 import { canvasToBlob, drawRecapCard, type CoverLoader } from '@/lib/recapCard'
 
 interface Props {
   /** ABS per-day seconds (`/api/me/listening-stats` `days`). */
   days: Record<string, number>
-  /** `/api/me` media progress, for books finished in the period. */
-  progress: Parameters<typeof finishedFromProgress>[0]
+  /** Finish dates (`finishedFromProgress` over `/api/me` media progress). */
+  finished: RecapFinishedBook[]
   loadCover: CoverLoader
 }
 
@@ -18,15 +18,15 @@ const KINDS: Array<{ kind: RecapKind; label: string }> = [
 
 // Share card for a week, month or year of listening: a preview plus Share and
 // Save image. December defaults to the year.
-export function RecapShare({ days, progress, loadCover }: Props) {
+export function RecapShare({ days, finished, loadCover }: Props) {
   const [kind, setKind] = useState<RecapKind>(() => (new Date().getMonth() === 11 ? 'year' : 'month'))
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const recap = useMemo(
-    () => buildRecap(days, finishedFromProgress(progress), recapPeriod(kind, new Date())),
-    [days, progress, kind],
+    () => buildRecap(days, finished, recapPeriod(kind, new Date())),
+    [days, finished, kind],
   )
 
   useEffect(() => {

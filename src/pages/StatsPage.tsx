@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import type { LeaderboardWindow } from '@hearthshelf/core'
+import { finishedFromProgress, type LeaderboardWindow } from '@hearthshelf/core'
 import { getListeningStats, getMe, meKeys } from '@/api/me'
 import { RecapShare } from '@/components/stats/RecapShare'
 import { useAuthStore } from '@/store/authStore'
@@ -35,6 +35,7 @@ export function StatsPage() {
 
   // Finish dates for the share card's "books finished" count.
   const { data: me } = useQuery({ queryKey: meKeys.me, queryFn: getMe, staleTime: 60 * 1000 })
+  const finished = useMemo(() => finishedFromProgress(me?.mediaProgress), [me])
   const loadCover = useCallback(async (itemId: string) => {
     const token = useAuthStore.getState().token
     const res = await fetch(`/abs-api/api/items/${itemId}/cover?width=400`, {
@@ -152,7 +153,7 @@ export function StatsPage() {
       </div>
 
       <SectionHead icon="ios_share" title="Share your listening" />
-      <RecapShare days={data.days} progress={me?.mediaProgress} loadCover={loadCover} />
+      <RecapShare days={data.days} finished={finished} loadCover={loadCover} />
 
       <div className="stat-tiles">
         <div className="tile">
