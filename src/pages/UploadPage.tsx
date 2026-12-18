@@ -5,7 +5,7 @@ import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { useToast } from '@/hooks/useToast'
 import { getLibraries, libraryKeys } from '@/api/libraries'
 import { getMe, meKeys } from '@/api/me'
-import { acceptFor, classifyFile, fileExt, uploadItem, SUPPORTED_AUDIO } from '@/api/upload'
+import { acceptFor, classifyFile, fileExt, uploadItem, UploadError, SUPPORTED_AUDIO } from '@/api/upload'
 import type { ABSLibrary } from '@/api/types'
 import { SelectField } from '@/components/common/SelectField'
 
@@ -26,6 +26,10 @@ interface QueuedItem {
   files: File[]
   status: ItemStatus
   progress: number // 0..1
+  error?: string
+  // The server already has some of these files: offer to replace them.
+  conflict?: boolean
+  overwrite?: boolean
 }
 
 function humanSize(bytes: number): string {
@@ -166,6 +170,52 @@ export function UploadPage() {
     addFiles(e.dataTransfer.files)
   }
 
+  // Upload one queued item. Resolves true on success.
+  const uploadOne = async (it: QueuedItem): Promise<boolean> => {
+    if (!it.title.trim()) {
+      patchItem(it.index, { status: 'error', error: 'Give it a title first.' })
+      return false
+    }
+    patchItem(it.index, { status: 'uploading', progress: 0, error: undefined, conflict: false })
+    try {
+      await uploadItem(
+        {
+          libraryId: selectedLibraryId,
+          folderId: selectedFolderId,
+          title: it.title.trim(),
+          author: it.author.trim() || null,
+          series: it.series.trim() || null,
+          isPodcast,
+          files: it.files,
+          overwrite: it.overwrite,
+        },
+        (loaded, total) => patchItem(it.index, { progress: total ? loaded / total : 0 }),
+      )
+      patchItem(it.index, { status: 'success', progress: 1 })
+      return true
+    } catch (err) {
+      const conflict = err instanceof UploadError && err.code === 'UPLOAD_PATH_EXISTS'
+      patchItem(it.index, {
+        status: 'error',
+        error: err instanceof Error ? err.message : 'Upload failed.',
+        conflict,
+      })
+      return false
+    }
+  }
+
+  // Retry one item, replacing the files the server already has.
+  const replaceFiles = async (it: QueuedItem) => {
+    patchItem(it.index, { overwrite: true })
+    setSubmitting(true)
+    const done = await uploadOne({ ...it, overwrite: true })
+    setSubmitting(false)
+    if (done) {
+      show('Files replaced')
+      qc.invalidateQueries({ queryKey: libraryKeys.all })
+    }
+  }
+
   const submit = async () => {
     if (!selectedLibraryId || !selectedFolderId) {
       show('Pick a library and folder first')
@@ -177,29 +227,7 @@ export function UploadPage() {
     setSubmitting(true)
     let ok = 0
     for (const it of pending) {
-      if (!it.title.trim()) {
-        patchItem(it.index, { status: 'error' })
-        continue
-      }
-      patchItem(it.index, { status: 'uploading', progress: 0 })
-      try {
-        await uploadItem(
-          {
-            libraryId: selectedLibraryId,
-            folderId: selectedFolderId,
-            title: it.title.trim(),
-            author: it.author.trim() || null,
-            series: it.series.trim() || null,
-            isPodcast,
-            files: it.files,
-          },
-          (loaded, total) => patchItem(it.index, { progress: total ? loaded / total : 0 }),
-        )
-        patchItem(it.index, { status: 'success', progress: 1 })
-        ok++
-      } catch {
-        patchItem(it.index, { status: 'error' })
-      }
+      if (await uploadOne(it)) ok++
     }
     setSubmitting(false)
     show(
@@ -226,6 +254,8 @@ export function UploadPage() {
   }
 
   const canUpload = me?.permissions?.upload !== false
+  const isAdmin = me?.type === 'admin' || me?.type === 'root'
+  const canReplace = isAdmin || (!!me?.permissions?.update && !!me?.permissions?.delete)
   if (!canUpload) {
     return (
       <div className="page fade-in">
@@ -480,6 +510,24 @@ export function UploadPage() {
                         {it.status === 'uploading' && ` · ${Math.round(it.progress * 100)}%`}
                         {it.status === 'error' && ' · failed'}
                       </div>
+                      {it.status === 'error' && it.error && (
+                        <div className="ll-sub" style={{ marginTop: 4, color: '#b85c4a' }}>
+                          {it.error}
+                          {it.conflict && canReplace && (
+                            <button
+                              className="btn-sm btn-ghost"
+                              style={{ marginLeft: 8 }}
+                              disabled={submitting}
+                              onClick={() => void replaceFiles(it)}
+                            >
+                              Replace files
+                            </button>
+                          )}
+                          {it.conflict && !canReplace && (
+                            <> Ask an admin to replace them, or rename the files.</>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <span className="ll-col mono">{humanSize(totalBytes)}</span>
                     <button
