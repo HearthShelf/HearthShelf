@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import type { LeaderboardWindow } from '@hearthshelf/core'
-import { getListeningStats, meKeys } from '@/api/me'
+import { getListeningStats, getMe, meKeys } from '@/api/me'
+import { RecapShare } from '@/components/stats/RecapShare'
+import { useAuthStore } from '@/store/authStore'
 import { getLeaderboard, socialKeys } from '@/api/social'
 import { Cover, tintFor } from '@/components/common/Cover'
 import { Avatar } from '@/components/common/Avatar'
@@ -30,6 +32,17 @@ export function StatsPage() {
     queryFn: getListeningStats,
     staleTime: 60 * 1000,
   })
+
+  // Finish dates for the share card's "books finished" count.
+  const { data: me } = useQuery({ queryKey: meKeys.me, queryFn: getMe, staleTime: 60 * 1000 })
+  const loadCover = useCallback(async (itemId: string) => {
+    const token = useAuthStore.getState().token
+    const res = await fetch(`/abs-api/api/items/${itemId}/cover?width=400`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+    if (!res.ok) return null
+    return createImageBitmap(await res.blob())
+  }, [])
 
   // Cross-user leaderboard (HearthShelf backend, reads ABS's db). Degrades to an
   // unavailable response when ABS's db isn't mapped, in which case we hide the
@@ -137,6 +150,9 @@ export function StatsPage() {
           across {bookCount} {bookCount === 1 ? 'book' : 'books'}
         </div>
       </div>
+
+      <SectionHead icon="ios_share" title="Share your listening" />
+      <RecapShare days={data.days} progress={me?.mediaProgress} loadCover={loadCover} />
 
       <div className="stat-tiles">
         <div className="tile">
