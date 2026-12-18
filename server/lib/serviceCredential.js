@@ -70,7 +70,7 @@ async function serviceLogin(password) {
     })
     if (!res.ok) return null
     const data = await res.json()
-    return data?.user?.token || null
+    return data?.user?.token || data?.user?.accessToken || null
   } catch {
     return null
   }

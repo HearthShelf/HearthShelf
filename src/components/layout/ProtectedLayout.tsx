@@ -3,14 +3,25 @@ import { Navigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig'
 import { AppShell } from '@/components/layout/AppShell'
+import { msUntilRefresh, refreshAccessToken } from '@/api/client'
 
 export function ProtectedLayout() {
-  const { isAuthenticated, isHydrating, hydrate, user } = useAuth()
+  const { isAuthenticated, isHydrating, hydrate, user, token } = useAuth()
   const { data: runtime } = useRuntimeConfig()
 
   useEffect(() => {
     void hydrate()
   }, [hydrate])
+
+  // Short-lived tokens (newer ABS): renew shortly before expiry so stream and
+  // cover URLs built from the token keep working.
+  useEffect(() => {
+    if (!isAuthenticated) return
+    const wait = msUntilRefresh(token)
+    if (wait === null) return
+    const id = window.setTimeout(() => void refreshAccessToken(), Math.min(wait, 2_147_000_000))
+    return () => window.clearTimeout(id)
+  }, [token, isAuthenticated])
 
   if (isHydrating) {
     return (

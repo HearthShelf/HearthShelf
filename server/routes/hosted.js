@@ -463,7 +463,7 @@ export async function handleHosted(req, res, url, _ctx) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username: svcUsername, password: servicePassword }),
         })
-        if (r.ok) sessionToken = (await r.json())?.user?.token || null
+        if (r.ok) sessionToken = ((u) => u?.token || u?.accessToken || null)((await r.json())?.user)
       } catch {
         return (json(res, 502, { error: 'abs_unreachable' }), true)
       }

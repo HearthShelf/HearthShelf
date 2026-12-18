@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { useAuthStore } from '@/store/authStore'
 import * as authApi from '@/api/auth'
+import { sessionTokenOf } from '@/api/client'
 
 export function useAuth() {
   const user = useAuthStore((s) => s.user)
@@ -15,7 +16,9 @@ export function useAuth() {
   const signIn = useCallback(
     async (username: string, password: string) => {
       const res = await authApi.login(username, password)
-      setSession(res.user, res.user.token, res.userDefaultLibraryId)
+      const token = sessionTokenOf(res.user)
+      if (!token) throw new Error('The server did not return a sign-in token.')
+      setSession(res.user, token, res.userDefaultLibraryId)
       return res
     },
     [setSession],
@@ -30,7 +33,10 @@ export function useAuth() {
     }
     try {
       const res = await authApi.authorize()
-      setSession(res.user, res.user.token, res.userDefaultLibraryId)
+      // Newer ABS returns no token from /api/authorize: keep the one we hold
+      // (absRequest may have just refreshed it).
+      const token = sessionTokenOf(res.user) || useAuthStore.getState().token || persisted
+      setSession(res.user, token, res.userDefaultLibraryId)
     } catch {
       clearSession()
     }

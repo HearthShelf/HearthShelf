@@ -68,7 +68,7 @@ async function initThrowawayRoot(logger) {
     body: JSON.stringify({ username, password }),
   }).catch(() => null)
   const data = login && login.ok ? await login.json() : null
-  const token = data?.user?.token || null
+  const token = data?.user?.token || data?.user?.accessToken || null
   if (!token) throw new Error('Could not sign in to AudiobookShelf to apply the restore.')
   return token
 }

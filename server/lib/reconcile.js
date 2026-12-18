@@ -197,7 +197,7 @@ export async function reprovisionServiceRoot(adminToken) {
     body: JSON.stringify({ username: SERVICE_USERNAME, password }),
   }).catch(() => null)
   const data = login && login.ok ? await login.json() : null
-  const token = data?.user?.token || null
+  const token = data?.user?.token || data?.user?.accessToken || null
   if (!token) throw new Error('Created the service account but could not sign in as it.')
 
   await setProvisioning({ rootUsername: SERVICE_USERNAME, servicePassword: password })

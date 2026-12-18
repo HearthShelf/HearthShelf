@@ -8,6 +8,8 @@ import { useSettingsStore } from '@/store/settingsStore'
 import { useQueueStore } from '@/store/queueStore'
 import { recomputeServerQueue } from '@/api/queue'
 import { setAudioElement } from '@/lib/audioRef'
+import { refreshAccessToken } from '@/api/client'
+import { useAuthStore } from '@/store/authStore'
 import { NEXT_TRACK_PRELOAD_SEC, trackIndexForPosition } from '@/lib/bookParts'
 
 // Real playback seconds a newly-started book must accrue before its Auto queue
@@ -69,6 +71,8 @@ export function AudioEngine() {
   const noHandoffRef = useRef(false)
   // The seek request the tracks effect already applied as the initial load.
   const handledNonceRef = useRef(-1)
+  // One automatic reload per failed track after the sign-in token renewed.
+  const tokenRetryRef = useRef(false)
 
   // Play-cooldown refs. A newly-loaded book arms a cooldown (unless it came from
   // a book-end auto-advance); once it accrues enough real playback, the Auto
@@ -368,7 +372,25 @@ export function AudioEngine() {
   const onError = (e: React.SyntheticEvent<HTMLAudioElement>) => {
     if (isActive(e)) {
       // Only a failure of the loaded track counts; an element with no source is idle.
-      if (e.currentTarget.getAttribute('src')) setPlaying(false)
+      const src = e.currentTarget.getAttribute('src')
+      if (!src) return
+      const wasPlaying = usePlayerStore.getState().isPlaying
+      setPlaying(false)
+      // The stream URL carries the sign-in token. When that token expired (newer
+      // ABS versions renew it hourly), renew it and reload the track in place.
+      if (tokenRetryRef.current) return
+      tokenRetryRef.current = true
+      const held = useAuthStore.getState().token
+      const reload = () => {
+        curIdxRef.current = -1
+        seekBook(usePlayerStore.getState().currentTime)
+        if (wasPlaying) setPlaying(true)
+      }
+      if (held && !src.includes(encodeURIComponent(held)) && !src.includes(held)) reload()
+      else
+        void refreshAccessToken().then((next) => {
+          if (next && next !== held) reload()
+        })
       return
     }
     // The standby failed to load: forget it, the boundary loads normally.
@@ -379,6 +401,7 @@ export function AudioEngine() {
     // The session's duration is the book's; a track's own length only fills in
     // when the session had none.
     const el = e.currentTarget
+    if (isActive(e)) tokenRetryRef.current = false
     if (isActive(e) && el.duration && usePlayerStore.getState().duration <= 0)
       setDuration(el.duration)
   }

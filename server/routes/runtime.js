@@ -224,7 +224,7 @@ export async function handleRuntime(req, res, url, ctx) {
       body: JSON.stringify({ username: SERVICE_USERNAME, password: servicePassword }),
     }).catch(() => null)
     const svcData = svcLogin && svcLogin.ok ? await svcLogin.json() : null
-    const serviceToken = svcData?.user?.token || null
+    const serviceToken = svcData?.user?.token || svcData?.user?.accessToken || null
     if (!serviceToken) {
       return (json(res, 502, { error: 'service_login_failed' }), true)
     }
@@ -277,7 +277,7 @@ export async function handleRuntime(req, res, url, ctx) {
       body: JSON.stringify({ username, password }),
     }).catch(() => null)
     const userData = userLogin && userLogin.ok ? await userLogin.json() : null
-    const token = userData?.user?.token || null
+    const token = userData?.user?.token || userData?.user?.accessToken || null
 
     // Persist: ABS is set up and the service username (so the UI can hide it).
     await setProvisioning({ absInitialized: true, rootUsername: SERVICE_USERNAME })
