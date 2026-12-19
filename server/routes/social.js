@@ -19,6 +19,7 @@ import {
   getFinishedUsers,
   getFinishedUsersBulk,
   getActiveListeners,
+  getInProgressReaders,
   getUserCompareStats,
   getServerAggregateStats,
   getUserCurrentListen,
@@ -88,6 +89,50 @@ export async function handleSocial(req, res, url, ctx) {
       return (json(res, 200, { ...next, canEdit: true }), true)
     }
     return (json(res, 405, { error: 'method_not_allowed' }), true)
+  }
+
+  // Co-readers: other people partway through this book (progress moved in the
+  // last ~6 weeks), with their position, for the player's "also reading" strip.
+  // Excludes the caller. Privacy: a partway book is part of the reading list, so
+  // it follows shareReadBooks (explicit choice, else the admin default), and an
+  // explicit shareCurrentlyListening=false also hides the person, since someone
+  // who turned off presence would not expect "is reading this now" to show.
+  // listeningNow marks readers whose session is live, under the presence rules.
+  if (p === '/hs/social/co-readers') {
+    if (req.method !== 'GET') return (json(res, 405, { error: 'method_not_allowed' }), true)
+    if (!(await absDbAvailable())) {
+      return (json(res, 200, { available: false, readers: [] }), true)
+    }
+    const id = url.searchParams.get('libraryItemId') || ''
+    if (!id) return (json(res, 400, { error: 'missing_libraryItemId' }), true)
+    if (!canSeeItem(await getViewerAccess(ctx.userId), id)) {
+      return (json(res, 200, { available: true, readers: [] }), true)
+    }
+    const [rows, live, explicitRead, explicitListening, community] = await Promise.all([
+      getInProgressReaders(id),
+      getActiveListeners([id], LISTENING_CUTOFF_MS),
+      getExplicitSharePrefs(ctx.serverId, 'shareReadBooks'),
+      getExplicitSharePrefs(ctx.serverId, 'shareCurrentlyListening'),
+      getCommunityConfig(),
+    ])
+    const liveIds = new Set(
+      (filterListeners(live, explicitListening, community, ctx.userId)[id] || []).map(
+        (u) => u.userId,
+      ),
+    )
+    const readers = rows
+      .filter((r) => r.userId !== ctx.userId)
+      .filter((r) => shares(r.userId, explicitRead, community.defaultShare, ctx.userId))
+      .filter((r) => explicitListening.get(r.userId) !== false)
+      .map((r) => ({
+        userId: r.userId,
+        username: r.username,
+        currentTime: r.currentTime,
+        duration: r.duration,
+        isFinished: false,
+        listeningNow: liveIds.has(r.userId),
+      }))
+    return (json(res, 200, { available: true, readers }), true)
   }
 
   // Listening-now presence: who is actively (recently) listening to a book.

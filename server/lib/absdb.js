@@ -1614,6 +1614,58 @@ export async function getFinishedUsers(libraryItemId) {
   })
 }
 
+// Who else is partway through a library item right now: users with a started,
+// unfinished progress row that moved within recentMs. Drives the player's
+// "also reading" strip, which nudges two people on the same book toward a club.
+// Same user filter as getFinishedUsers. Recency is checked in JS from
+// mediaProgresses.updatedAt (Date.parse), so the stored date shape does not
+// matter. Ordered furthest along first. Returns [] on any failure.
+export async function getInProgressReaders(libraryItemId, recentMs = 45 * 24 * 60 * 60 * 1000) {
+  if (!libraryItemId) return []
+  const c = await ensureClient()
+  if (!c) return []
+  return cached(`inProgressReaders:${libraryItemId}:${recentMs}`, async () => {
+    try {
+      const res = await c.execute({
+        sql: `
+          SELECT u.id AS userId, u.username AS username, mp.currentTime AS currentTime,
+                 mp.duration AS duration, mp.updatedAt AS updatedAt
+          FROM libraryItems li
+          JOIN mediaProgresses mp
+            ON mp.mediaItemId = li.mediaId AND mp.mediaItemType = 'book'
+          JOIN users u ON u.id = mp.userId
+          WHERE li.id = ?
+            AND li.mediaType = 'book'
+            AND (mp.isFinished IS NULL OR mp.isFinished = 0)
+            AND mp.currentTime > 0
+            AND u.type != 'guest'
+            AND u.isActive = 1
+        `,
+        args: [libraryItemId],
+      })
+      const cutoff = Date.now() - recentMs
+      const out = []
+      for (const row of res.rows) {
+        const raw = row.updatedAt
+        const ms = raw != null ? Date.parse(String(raw)) : NaN
+        if (Number.isNaN(ms) || ms < cutoff) continue
+        out.push({
+          userId: String(row.userId),
+          username: String(row.username ?? ''),
+          currentTime: row.currentTime == null ? null : Number(row.currentTime),
+          duration: row.duration == null ? null : Number(row.duration),
+          updatedAt: ms,
+        })
+      }
+      const frac = (r) => (r.duration && r.duration > 0 ? (r.currentTime ?? 0) / r.duration : 0)
+      out.sort((a, b) => frac(b) - frac(a))
+      return out
+    } catch {
+      return []
+    }
+  })
+}
+
 // Bulk variant for shelves:
 // { libraryItemId: [{ userId, username, finishedAt, status }] } for the ids
 // asked for. Includes both finishers (status 'finished') and in-progress
