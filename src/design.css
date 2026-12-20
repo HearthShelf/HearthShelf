@@ -6693,6 +6693,16 @@
   text-align: center;
 }
 
+.series-row .se-name {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: transparent;
+  cursor: default;
+}
+
 .se-hint,
 .be-warn {
   font-size: 12.5px;

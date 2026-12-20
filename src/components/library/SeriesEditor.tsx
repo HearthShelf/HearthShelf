@@ -17,6 +17,11 @@ const MAX_SUGGESTIONS = 8
 // list. ABS REPLACES the whole set on save - any series missing from this list
 // is unlinked from the book - so the list always shows the complete truth.
 //
+// A linked series' name is fixed text, not an input: ABS matches series by
+// name on save, so "editing" it would move the book to another (or a new)
+// series rather than rename this one. Wrong series = remove it and add the
+// right one.
+//
 // Sequence is a free-text string, not a number: ABS stores "2.5" for novellas
 // and "" for unnumbered entries, and sending a real number wipes the value.
 export function SeriesEditor({ series, onChange, suggestions = [] }: SeriesEditorProps) {
@@ -49,14 +54,10 @@ export function SeriesEditor({ series, onChange, suggestions = [] }: SeriesEdito
   return (
     <div className="series-editor">
       {series.map((s, i) => (
-        <div className="series-row" key={`${s.name}-${i}`}>
-          <input
-            className="fld"
-            value={s.name}
-            onChange={(e) => setAt(i, { name: e.target.value })}
-            placeholder="Series name"
-            aria-label="Series name"
-          />
+        <div className="series-row" key={s.name}>
+          <span className="fld se-name" title={s.name}>
+            {s.name}
+          </span>
           <input
             className="fld se-seq"
             value={s.sequence ?? ''}
@@ -122,8 +123,7 @@ export function SeriesEditor({ series, onChange, suggestions = [] }: SeriesEdito
       </div>
       {series.length > 0 && (
         <p className="se-hint">
-          Leave the # blank for an unnumbered entry. Removing a series here takes this book out of
-          it.
+          Leave the # blank for an unnumbered entry. Wrong series? Remove it and add the right one.
         </p>
       )}
     </div>
