@@ -73,7 +73,7 @@ All under `/hs/social/*` on the HearthShelf backend, ABS-bearer like the other
 | `/hs/social/leaderboard` | GET | any user | `{ available, me, entries[] }` - ranked by books finished then hours listened; `me` is the caller's row |
 | `/hs/social/finished-count?libraryItemId=…` | GET | any user | `{ available, count }` for one item |
 | `/hs/social/finished-count` | POST | any user | `{ available, counts }` for a list of items (shelf badges) |
-| `/hs/social/co-readers?libraryItemId=…` | GET | any user | `{ available, readers[] }` - other people partway through the book (progress moved in the last ~6 weeks), with position and `listeningNow`; never the caller. Follows `shareReadBooks`; an explicit `shareCurrentlyListening=false` also hides the person. Drives the mobile player's "Also reading this" strip |
+| `/hs/social/co-readers?libraryItemId=…` | GET | any user | `{ available, readers[] }` - other people partway through the book (progress moved in the last ~6 weeks), with position and `listeningNow`; never the caller. Follows `shareReadBooks`; an explicit `shareCurrentlyListening=false` also hides the person. Drives the "Also reading this" card and progress markers in the mobile and web players |
 | `/hs/social/community-config` | GET | any user | `{ defaultShare, canEdit }` (so the user toggle can show the inherited default) |
 | `/hs/social/community-config` | PUT | admin only | updates `defaultShare` |
 

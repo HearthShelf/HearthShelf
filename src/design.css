@@ -13536,3 +13536,153 @@ select.fld {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* --- Player: reader avatars along the book bar --- */
+.club-progress-markers {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  top: 50%;
+  height: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.club-progress-markers > span {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+.club-progress-markers > span > span {
+  box-shadow:
+    0 0 0 2px color-mix(in oklab, var(--c-high) 88%, transparent),
+    0 2px 7px rgba(0, 0, 0, 0.45);
+}
+
+.club-progress-markers > span.listening::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--c-high);
+  border-radius: 50%;
+  background: #52c47b;
+}
+
+/* The self-hosted book bars have no thumb inset. */
+.has-markers > .club-progress-markers {
+  left: 0;
+  right: 0;
+}
+
+/* --- Player: social card under the controls --- */
+.p-club-pulse {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  margin-top: 28px;
+  padding: 13px 15px;
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--hairline));
+  border-radius: 16px;
+  background: color-mix(in oklab, var(--accent) 8%, var(--c-high));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.p-club-pulse:hover,
+.p-club-pulse.on {
+  background: color-mix(in oklab, var(--accent) 14%, var(--c-high));
+  border-color: color-mix(in oklab, var(--accent) 58%, var(--hairline));
+}
+
+.p-club-pulse-icon {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--accent) 20%, transparent);
+  color: var(--accent);
+}
+
+.p-club-pulse small,
+.p-club-pulse strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.p-club-pulse small {
+  color: var(--text-muted);
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+
+.p-club-pulse strong {
+  font-size: 13px;
+}
+
+.p-club-pulse > b {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+}
+
+/* "Also reading this" dialog: one row per co-reader, opening their profile. */
+.co-readers-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.co-reader-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--c-high);
+  color: var(--text);
+  text-align: left;
+}
+
+.co-reader-row:hover {
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--hairline));
+}
+
+.co-reader-name strong,
+.co-reader-name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.co-reader-name small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.co-reader-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent);
+  font-size: 12px;
+}

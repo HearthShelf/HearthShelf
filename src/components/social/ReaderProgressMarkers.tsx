@@ -1,0 +1,55 @@
+import type { HSReaderProgress } from '@hearthshelf/core'
+import { Avatar } from '@/components/common/Avatar'
+
+export type ProgressReader = HSReaderProgress & { listeningNow?: boolean }
+
+/** How far through the book a reader is, 0..1 (0 when unknown). */
+export function readerRatio(reader: HSReaderProgress): number {
+  if (reader.isFinished) return 1
+  if (reader.currentTime == null || reader.duration == null || reader.duration <= 0) return 0
+  return Math.max(0, Math.min(1, reader.currentTime / reader.duration))
+}
+
+/**
+ * An avatar per reader laid along a progress bar: the one way the app shows
+ * "who is where in this book". Used over the player's book bar, the car bar and
+ * the Book Club race, for club members and co-readers alike. The parent sizes
+ * and places the bar; this only lays out the avatars inside it.
+ *
+ * `live` pins one reader (normally you) to the local player's position, since
+ * the server snapshot only refreshes periodically and would drift behind the
+ * fill while you listen.
+ */
+export function ReaderProgressMarkers({
+  readers,
+  size = 18,
+  live,
+  className = 'club-progress-markers',
+  label = 'Reader progress',
+}: {
+  readers: ProgressReader[]
+  size?: number
+  live?: { userId: string | undefined; ratio: number }
+  className?: string
+  label?: string
+}) {
+  if (readers.length === 0) return null
+  return (
+    <div className={className} aria-label={label}>
+      {readers.map((reader) => {
+        const ratio =
+          live?.userId && reader.userId === live.userId ? live.ratio : readerRatio(reader)
+        return (
+          <span
+            key={reader.userId}
+            className={reader.listeningNow ? 'listening' : ''}
+            style={{ left: `${ratio * 100}%` }}
+            title={`${reader.username} · ${Math.round(ratio * 100)}%`}
+          >
+            <Avatar name={reader.username || 'Reader'} userId={reader.userId} size={size} />
+          </span>
+        )
+      })}
+    </div>
+  )
+}

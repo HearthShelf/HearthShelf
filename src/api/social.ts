@@ -7,6 +7,8 @@
 
 import { useAuthStore } from '@/store/authStore'
 import type {
+  HSCoReader,
+  HSCoReadersResponse,
   HSLeaderboardResponse,
   HSFinishedCount,
   HSFinishedByResponse,
@@ -35,6 +37,7 @@ export const socialKeys = {
   finishedCount: (id: string) => ['social', 'finished-count', id] as const,
   finishedBy: (id: string) => ['social', 'finished-by', id] as const,
   listeningNow: (id: string) => ['social', 'listening-now', id] as const,
+  coReaders: (id: string) => ['social', 'co-readers', id] as const,
   profile: (userId: string) => ['social', 'profile', userId] as const,
   communityConfig: ['social', 'community-config'] as const,
 }
@@ -63,15 +66,12 @@ export async function getProfile(userId: string): Promise<ProfileResult> {
   const token = useAuthStore.getState().token
   try {
     const tz = -new Date().getTimezoneOffset()
-    const res = await fetch(
-      `/hs/social/profile?userId=${encodeURIComponent(userId)}&tz=${tz}`,
-      {
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+    const res = await fetch(`/hs/social/profile?userId=${encodeURIComponent(userId)}&tz=${tz}`, {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-    )
+    })
     if (res.status === 403) return { status: 'not-shared' }
     if (!res.ok) return { status: 'unavailable' }
     const data = (await res.json()) as HSProfileResponse
@@ -122,10 +122,12 @@ export async function getCommunityConfig(): Promise<CommunityConfig> {
 // Patch one or more community-config fields (admin only). The server merges the
 // patch, so callers can send just the field they changed.
 export async function setCommunityConfig(
-  patch: Partial<Pick<
-    CommunityConfig,
-    'defaultShare' | 'defaultShareListening' | 'notesEnabled' | 'clubsEnabled' | 'clubsAiEnabled'
-  >>,
+  patch: Partial<
+    Pick<
+      CommunityConfig,
+      'defaultShare' | 'defaultShareListening' | 'notesEnabled' | 'clubsEnabled' | 'clubsAiEnabled'
+    >
+  >,
 ): Promise<CommunityConfig> {
   const r = await sFetch<Partial<CommunityConfig>>('/community-config', {
     method: 'PUT',
@@ -144,9 +146,7 @@ export async function getLeaderboard(
   window: LeaderboardWindow = 'all',
 ): Promise<HSLeaderboardResponse> {
   try {
-    return await sFetch<HSLeaderboardResponse>(
-      `/leaderboard?window=${encodeURIComponent(window)}`,
-    )
+    return await sFetch<HSLeaderboardResponse>(`/leaderboard?window=${encodeURIComponent(window)}`)
   } catch {
     return EMPTY_LEADERBOARD
   }
@@ -203,6 +203,20 @@ export async function getListeningNow(libraryItemId: string): Promise<HSListenin
     )
   } catch {
     return EMPTY_LISTENING
+  }
+}
+
+// Other people partway through one book (never the caller), with their
+// position. Server-filtered by reading-list sharing. Degrades to empty.
+export async function getCoReaders(libraryItemId: string): Promise<HSCoReader[]> {
+  if (!libraryItemId) return []
+  try {
+    const res = await sFetch<HSCoReadersResponse>(
+      `/co-readers?libraryItemId=${encodeURIComponent(libraryItemId)}`,
+    )
+    return res.available ? res.readers : []
+  } catch {
+    return []
   }
 }
 

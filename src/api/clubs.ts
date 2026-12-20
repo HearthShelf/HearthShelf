@@ -159,6 +159,16 @@ export async function setClubVisibility(clubId: string, visibility: ClubVisibili
   })
 }
 
+// Invite existing server users to a club (owner only). Returns how many
+// invitations were actually created.
+export async function inviteClubUsers(clubId: string, userIds: string[]): Promise<number> {
+  const res = await cFetch<{ results?: { invited?: boolean }[] }>(
+    `/${encodeURIComponent(clubId)}/invites`,
+    { method: 'POST', body: JSON.stringify({ userIds }) },
+  )
+  return (res.results ?? []).filter((r) => r.invited).length
+}
+
 export async function respondToClubInvite(
   clubId: string,
   inviteId: string,

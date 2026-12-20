@@ -26,6 +26,10 @@ import { Icon } from '@/components/common/Icon'
 import { Stars } from '@/components/common/Stars'
 import { NotesPop } from '@/components/social/NotesPop'
 import { ClubPanel } from '@/components/social/ClubPanel'
+import { ReaderProgressMarkers } from '@/components/social/ReaderProgressMarkers'
+import { PlayerCoReaders } from '@/components/player/PlayerCoReaders'
+import { clubsKeys, getClubs } from '@/api/clubs'
+import { getCoReaders, socialKeys } from '@/api/social'
 import { TimelineMarkers } from '@/components/social/TimelineMarkers'
 import { useMediaProgress } from '@/hooks/useMediaProgress'
 import type { ABSChapter } from '@/api/types'
@@ -415,6 +419,26 @@ export function PlayerPage() {
 
   const { bookmarks, addBookmark: addBookmarkApi, removeBookmark } = useBookmarks(libraryItemId)
 
+  // Other people partway through this book, when no club of yours is reading
+  // it: the nudge to read together (PlayerCoReaders).
+  const { data: myClubs } = useQuery({
+    queryKey: clubsKeys.forItem(libraryItemId ?? ''),
+    queryFn: () => getClubs(libraryItemId ?? ''),
+    enabled: Boolean(libraryItemId),
+    staleTime: 60 * 1000,
+  })
+  const clubReadingThis = Boolean(
+    myClubs?.mine.some((club) => club.currentBook?.libraryItemId === libraryItemId),
+  )
+  const { data: coReaders = [] } = useQuery({
+    queryKey: socialKeys.coReaders(libraryItemId ?? ''),
+    queryFn: () => getCoReaders(libraryItemId ?? ''),
+    enabled: Boolean(libraryItemId) && myClubs !== undefined && !clubReadingThis,
+    staleTime: 60 * 1000,
+    refetchInterval: 60 * 1000,
+  })
+  const showCoReaders = !clubReadingThis && coReaders.length > 0
+
   // The caller's id (for delete-own on notes) and their finished/position state
   // in this book (drives the notes spoiler gate + marker overlay).
   const { data: me } = useQuery({
@@ -563,6 +587,22 @@ export function PlayerPage() {
           seek={seek}
           minimize={() => navigate(-1)}
           onToast={setToast}
+          readerMarkers={
+            showCoReaders ? (
+              <ReaderProgressMarkers readers={coReaders} label="Other readers' progress" />
+            ) : null
+          }
+          socialCard={
+            showCoReaders && libraryItemId ? (
+              <PlayerCoReaders
+                readers={coReaders}
+                libraryItemId={libraryItemId}
+                bookTitle={title ?? ''}
+                onToast={setToast}
+                onClubCreated={() => navigate(`/book/${libraryItemId}`)}
+              />
+            ) : null
+          }
         />
         {toast && (
           <div className="p-toast">
@@ -593,16 +633,22 @@ export function PlayerPage() {
     setPop('notes')
   }
   const teaseAhead = (timeSec: number) => setToast(`A note awaits at ${formatTimestamp(timeSec)}`)
-  const markersEl =
-    notesData && notesData.enabled ? (
-      <TimelineMarkers
-        notes={notesData.notes}
-        stubs={notesData.locked}
-        duration={duration}
-        onOpenNote={openNoteFromMarker}
-        onTease={teaseAhead}
-      />
-    ) : null
+  const markersEl = (
+    <>
+      {notesData && notesData.enabled && (
+        <TimelineMarkers
+          notes={notesData.notes}
+          stubs={notesData.locked}
+          duration={duration}
+          onOpenNote={openNoteFromMarker}
+          onTease={teaseAhead}
+        />
+      )}
+      {showCoReaders && (
+        <ReaderProgressMarkers readers={coReaders} label="Other readers' progress" />
+      )}
+    </>
+  )
   const prevCh = () =>
     seekClamp(chPos > 4 ? cur.start : (chapters[Math.max(0, ci - 1)]?.start ?? 0))
   const nextCh = () =>
@@ -818,6 +864,20 @@ export function PlayerPage() {
             <Icon name="skip_next" fill />
           </button>
         </div>
+
+        {showCoReaders && libraryItemId && (
+          <PlayerCoReaders
+            readers={coReaders}
+            libraryItemId={libraryItemId}
+            bookTitle={title ?? ''}
+            onToast={setToast}
+            onClubCreated={(club) => {
+              setOpenClubId(club.id)
+              setPop(null)
+              setPanel('club')
+            }}
+          />
+        )}
 
         <div className="p-actions">
           {pop === 'speed' && (

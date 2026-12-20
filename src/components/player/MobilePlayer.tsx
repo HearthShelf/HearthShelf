@@ -203,6 +203,10 @@ interface MobilePlayerProps {
   seek: (sec: number) => void
   minimize: () => void
   onToast: (msg: string) => void
+  /** Reader avatars drawn along the book bar (co-readers). */
+  readerMarkers?: ReactNode
+  /** Social card shown under the transport controls. */
+  socialCard?: ReactNode
 }
 
 export function MobilePlayer({
@@ -221,6 +225,8 @@ export function MobilePlayer({
   seek,
   minimize,
   onToast,
+  readerMarkers,
+  socialCard,
 }: MobilePlayerProps) {
   const navigate = useNavigate()
   const { playItem } = usePlayer()
@@ -657,9 +663,13 @@ export function MobilePlayer({
               Ch {ci + 1} / {chapters.length || 1}
             </span>
           </div>
-          <div className="scrub seekable" onClick={(e) => seekClamp(clickRatio(e) * duration)}>
+          <div
+            className="scrub seekable has-markers"
+            onClick={(e) => seekClamp(clickRatio(e) * duration)}
+          >
             <i style={{ width: bookRatio * 100 + '%' }} />
             <b style={{ left: bookRatio * 100 + '%' }} />
+            {readerMarkers}
           </div>
           <div
             style={{
@@ -741,6 +751,8 @@ export function MobilePlayer({
             <Icon name="skip_next" fill style={{ fontSize: 27 }} />
           </button>
         </div>
+
+        {socialCard}
 
         <div
           style={{ display: 'flex', alignItems: 'stretch', gap: 5, width: '100%', marginTop: 14 }}
