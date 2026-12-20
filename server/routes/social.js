@@ -19,7 +19,7 @@ import {
   getFinishedUsers,
   getFinishedUsersBulk,
   getActiveListeners,
-  getInProgressReaders,
+  getRecentReaders,
   getUserCompareStats,
   getServerAggregateStats,
   getUserCurrentListen,
@@ -109,7 +109,7 @@ export async function handleSocial(req, res, url, ctx) {
       return (json(res, 200, { available: true, readers: [] }), true)
     }
     const [rows, live, explicitRead, explicitListening, community] = await Promise.all([
-      getInProgressReaders(id),
+      getRecentReaders(id),
       getActiveListeners([id], LISTENING_CUTOFF_MS),
       getExplicitSharePrefs(ctx.serverId, 'shareReadBooks'),
       getExplicitSharePrefs(ctx.serverId, 'shareCurrentlyListening'),
@@ -123,14 +123,16 @@ export async function handleSocial(req, res, url, ctx) {
     const readers = rows
       .filter((r) => r.userId !== ctx.userId)
       .filter((r) => shares(r.userId, explicitRead, community.defaultShare, ctx.userId))
-      .filter((r) => explicitListening.get(r.userId) !== false)
+      // Being partway through says "listening lately", so a "don't share what
+      // I'm listening to" choice hides that; a finish is only reading history.
+      .filter((r) => r.isFinished || explicitListening.get(r.userId) !== false)
       .map((r) => ({
         userId: r.userId,
         username: r.username,
         currentTime: r.currentTime,
         duration: r.duration,
-        isFinished: false,
-        listeningNow: liveIds.has(r.userId),
+        isFinished: r.isFinished,
+        listeningNow: !r.isFinished && liveIds.has(r.userId),
       }))
     return (json(res, 200, { available: true, readers }), true)
   }

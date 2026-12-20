@@ -13,14 +13,14 @@ process.env.HS_ABS_DB_PATH = absPath
 const DAY = 24 * 60 * 60 * 1000
 const ago = (ms) => new Date(Date.now() - ms).toISOString()
 
-// Only the columns getInProgressReaders reads, in ABS's own shapes.
+// Only the columns getRecentReaders reads, in ABS's own shapes.
 const abs = new DatabaseSync(absPath)
 abs.exec(`
   CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, type TEXT, isActive INTEGER);
   CREATE TABLE libraryItems (id TEXT PRIMARY KEY, mediaId TEXT, mediaType TEXT);
   CREATE TABLE mediaProgresses (
     id TEXT PRIMARY KEY, userId TEXT, mediaItemId TEXT, mediaItemType TEXT,
-    currentTime REAL, duration REAL, isFinished INTEGER, updatedAt TEXT
+    currentTime REAL, duration REAL, isFinished INTEGER, finishedAt TEXT, updatedAt TEXT
   );
   INSERT INTO libraryItems VALUES ('li_book', 'b_1', 'book'), ('li_other', 'b_2', 'book');
   INSERT INTO users VALUES
@@ -31,26 +31,36 @@ abs.exec(`
     ('u_stale', 'stale', 'user', 1),
     ('u_guest', 'guest', 'guest', 1),
     ('u_off', 'off', 'user', 0),
-    ('u_else', 'else', 'user', 1);
+    ('u_else', 'else', 'user', 1),
+    ('u_oldfinish', 'oldfinish', 'user', 1),
+    ('u_nofinishdate', 'nofinishdate', 'user', 1);
 `)
-const progress = abs.prepare('INSERT INTO mediaProgresses VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-progress.run('p1', 'u_far', 'b_1', 'book', 900, 1000, 0, ago(DAY))
-progress.run('p2', 'u_near', 'b_1', 'book', 100, 1000, null, ago(2 * DAY))
-progress.run('p3', 'u_done', 'b_1', 'book', 1000, 1000, 1, ago(DAY))
-progress.run('p4', 'u_zero', 'b_1', 'book', 0, 1000, 0, ago(DAY))
-progress.run('p5', 'u_stale', 'b_1', 'book', 500, 1000, 0, ago(60 * DAY))
-progress.run('p6', 'u_guest', 'b_1', 'book', 500, 1000, 0, ago(DAY))
-progress.run('p7', 'u_off', 'b_1', 'book', 500, 1000, 0, ago(DAY))
-progress.run('p8', 'u_else', 'b_2', 'book', 500, 1000, 0, ago(DAY))
+const progress = abs.prepare('INSERT INTO mediaProgresses VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+progress.run('p1', 'u_far', 'b_1', 'book', 900, 1000, 0, null, ago(DAY))
+progress.run('p2', 'u_near', 'b_1', 'book', 100, 1000, null, null, ago(2 * DAY))
+progress.run('p3', 'u_done', 'b_1', 'book', 1000, 1000, 1, ago(3 * DAY), ago(DAY))
+progress.run('p4', 'u_zero', 'b_1', 'book', 0, 1000, 0, null, ago(DAY))
+progress.run('p5', 'u_stale', 'b_1', 'book', 500, 1000, 0, null, ago(60 * DAY))
+progress.run('p6', 'u_guest', 'b_1', 'book', 500, 1000, 0, null, ago(DAY))
+progress.run('p7', 'u_off', 'b_1', 'book', 500, 1000, 0, null, ago(DAY))
+progress.run('p8', 'u_else', 'b_2', 'book', 500, 1000, 0, null, ago(DAY))
+// Touched recently, but the finish itself was long ago: not news.
+progress.run('p9', 'u_oldfinish', 'b_1', 'book', 1000, 1000, 1, ago(200 * DAY), ago(DAY))
+// No finish date stored: fall back to when the row last moved.
+progress.run('p10', 'u_nofinishdate', 'b_1', 'book', 1000, 1000, 1, null, ago(5 * DAY))
 abs.close()
 
-const { getInProgressReaders } = await import('../lib/absdb.js')
+const { getRecentReaders } = await import('../lib/absdb.js')
 
-test('lists only recent, unfinished, active readers of this book, furthest first', async () => {
-  const readers = await getInProgressReaders('li_book')
+test('lists recent active readers of this book: still reading first, then finished', async () => {
+  const readers = await getRecentReaders('li_book')
   assert.deepEqual(
     readers.map((r) => r.userId),
-    ['u_far', 'u_near'],
+    ['u_far', 'u_near', 'u_done', 'u_nofinishdate'],
+  )
+  assert.deepEqual(
+    readers.map((r) => r.isFinished),
+    [false, false, true, true],
   )
   assert.equal(readers[0].username, 'far')
   assert.equal(readers[0].currentTime, 900)
@@ -58,14 +68,14 @@ test('lists only recent, unfinished, active readers of this book, furthest first
 })
 
 test('a wider window brings back someone who paused weeks ago', async () => {
-  const readers = await getInProgressReaders('li_book', 90 * DAY)
+  const readers = await getRecentReaders('li_book', 90 * DAY)
   assert.deepEqual(
     readers.map((r) => r.userId),
-    ['u_far', 'u_stale', 'u_near'],
+    ['u_far', 'u_stale', 'u_near', 'u_done', 'u_nofinishdate'],
   )
 })
 
 test('an unknown or missing item has no readers', async () => {
-  assert.deepEqual(await getInProgressReaders('li_missing'), [])
-  assert.deepEqual(await getInProgressReaders(''), [])
+  assert.deepEqual(await getRecentReaders('li_missing'), [])
+  assert.deepEqual(await getRecentReaders(''), [])
 })

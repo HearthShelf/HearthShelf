@@ -1614,52 +1614,61 @@ export async function getFinishedUsers(libraryItemId) {
   })
 }
 
-// Who else is partway through a library item right now: users with a started,
-// unfinished progress row that moved within recentMs. Drives the player's
-// "also reading" strip, which nudges two people on the same book toward a club.
-// Same user filter as getFinishedUsers. Recency is checked in JS from
-// mediaProgresses.updatedAt (Date.parse), so the stored date shape does not
-// matter. Ordered furthest along first. Returns [] on any failure.
-export async function getInProgressReaders(libraryItemId, recentMs = 45 * 24 * 60 * 60 * 1000) {
+// Who else is on a library item: users partway through it (a started,
+// unfinished progress row that moved within recentMs) plus users who finished
+// it within recentMs (finishedAt, else updatedAt). Drives the player's "also
+// reading" strip, which nudges people on the same book toward a club or a
+// chat. Same user filter as getFinishedUsers. Recency is checked in JS
+// (Date.parse), so the stored date shape does not matter. Ordered: people still
+// reading, furthest along first, then people who finished, most recent first.
+// Returns [] on any failure.
+export async function getRecentReaders(libraryItemId, recentMs = 45 * 24 * 60 * 60 * 1000) {
   if (!libraryItemId) return []
   const c = await ensureClient()
   if (!c) return []
-  return cached(`inProgressReaders:${libraryItemId}:${recentMs}`, async () => {
+  return cached(`recentReaders:${libraryItemId}:${recentMs}`, async () => {
     try {
       const res = await c.execute({
         sql: `
           SELECT u.id AS userId, u.username AS username, mp.currentTime AS currentTime,
-                 mp.duration AS duration, mp.updatedAt AS updatedAt
+                 mp.duration AS duration, mp.isFinished AS isFinished,
+                 mp.finishedAt AS finishedAt, mp.updatedAt AS updatedAt
           FROM libraryItems li
           JOIN mediaProgresses mp
             ON mp.mediaItemId = li.mediaId AND mp.mediaItemType = 'book'
           JOIN users u ON u.id = mp.userId
           WHERE li.id = ?
             AND li.mediaType = 'book'
-            AND (mp.isFinished IS NULL OR mp.isFinished = 0)
-            AND mp.currentTime > 0
+            AND (mp.isFinished = 1 OR mp.currentTime > 0)
             AND u.type != 'guest'
             AND u.isActive = 1
         `,
         args: [libraryItemId],
       })
       const cutoff = Date.now() - recentMs
-      const out = []
+      const parse = (raw) => (raw != null ? Date.parse(String(raw)) : NaN)
+      const reading = []
+      const finished = []
       for (const row of res.rows) {
-        const raw = row.updatedAt
-        const ms = raw != null ? Date.parse(String(raw)) : NaN
-        if (Number.isNaN(ms) || ms < cutoff) continue
-        out.push({
+        const isFinished = Number(row.isFinished) === 1
+        const updated = parse(row.updatedAt)
+        const finishedAt = parse(row.finishedAt)
+        const at = isFinished && !Number.isNaN(finishedAt) ? finishedAt : updated
+        if (Number.isNaN(at) || at < cutoff) continue
+        const reader = {
           userId: String(row.userId),
           username: String(row.username ?? ''),
           currentTime: row.currentTime == null ? null : Number(row.currentTime),
           duration: row.duration == null ? null : Number(row.duration),
-          updatedAt: ms,
-        })
+          isFinished,
+          updatedAt: at,
+        }
+        ;(isFinished ? finished : reading).push(reader)
       }
       const frac = (r) => (r.duration && r.duration > 0 ? (r.currentTime ?? 0) / r.duration : 0)
-      out.sort((a, b) => frac(b) - frac(a))
-      return out
+      reading.sort((a, b) => frac(b) - frac(a))
+      finished.sort((a, b) => b.updatedAt - a.updatedAt)
+      return [...reading, ...finished]
     } catch {
       return []
     }

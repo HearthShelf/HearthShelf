@@ -1,7 +1,8 @@
 /**
  * "Also reading this": shown on the player when other people on the server are
- * partway through the playing book and no club of yours is reading it. Opens a
- * small dialog to start a club with them or open their profile.
+ * partway through the playing book, or finished it recently, and no club of
+ * yours is reading it. Opens a small dialog to start a club with the people
+ * still reading, or to open anyone's profile.
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -39,8 +40,21 @@ export function PlayerCoReaders({
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const names = joinNames(readers.map((r) => r.username))
-  const listening = readers.filter((r) => r.listeningNow)
+  const reading = readers.filter((r) => !r.isFinished)
+  const finished = readers.filter((r) => r.isFinished)
+  const readingNames = joinNames(reading.map((r) => r.username))
+  const finishedNames = joinNames(finished.map((r) => r.username))
+  const listening = reading.filter((r) => r.listeningNow)
+  const onlyFinished = reading.length === 0
+  const kicker = onlyFinished ? 'Already read this' : 'Also reading this'
+  const summary = [
+    reading.length
+      ? `${readingNames} ${reading.length === 1 ? 'is' : 'are'} partway through this book too.`
+      : '',
+    finished.length ? `${finishedNames} finished it.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   const start = useMutation({
     mutationFn: async () => {
@@ -49,9 +63,10 @@ export function PlayerCoReaders({
         libraryItemId,
         'closed',
       )
+      // Only the people reading along: anyone who finished can join later.
       const invited = await inviteClubUsers(
         club.id,
-        readers.map((r) => r.userId),
+        reading.map((r) => r.userId),
       ).catch(() => 0)
       return { club, invited }
     },
@@ -60,7 +75,7 @@ export function PlayerCoReaders({
       void qc.invalidateQueries({ queryKey: clubsKeys.forItem(libraryItemId) })
       onToast(
         invited > 0
-          ? `Started ${club.name} and invited ${names}`
+          ? `Started ${club.name} and invited ${readingNames}`
           : `Started ${club.name}. Invite people from the club.`,
       )
       onClubCreated(club)
@@ -72,38 +87,43 @@ export function PlayerCoReaders({
     <>
       <PlayerPulseCard
         icon="groups"
-        kicker="Also reading this"
+        kicker={kicker}
         title={
           listening.length > 0
             ? `${joinNames(listening.map((r) => r.username))} ${listening.length === 1 ? 'is' : 'are'} listening now`
-            : `${names} ${readers.length === 1 ? 'is' : 'are'} partway through`
+            : onlyFinished
+              ? `${finishedNames} finished it`
+              : `${readingNames} ${reading.length === 1 ? 'is' : 'are'} partway through`
         }
         on={open}
         onClick={() => setOpen(true)}
-        label={`${names} ${readers.length === 1 ? 'is' : 'are'} also reading this book. Start a book club with them or see their profile.`}
+        label={`${summary} ${onlyFinished ? 'See their profile.' : 'Start a book club with them or see their profile.'}`}
       />
       {open && (
         <Modal
-          title="Also reading this"
+          title={kicker}
           onClose={() => setOpen(false)}
           foot={
             <>
               <button className="btn" onClick={() => setOpen(false)}>
-                Not now
+                {onlyFinished ? 'Close' : 'Not now'}
               </button>
-              <button
-                className="btn btn-primary"
-                disabled={start.isPending}
-                onClick={() => start.mutate()}
-              >
-                <Icon name="groups" /> {start.isPending ? 'Starting…' : 'Start a book club'}
-              </button>
+              {!onlyFinished && (
+                <button
+                  className="btn btn-primary"
+                  disabled={start.isPending}
+                  onClick={() => start.mutate()}
+                >
+                  <Icon name="groups" /> {start.isPending ? 'Starting…' : 'Start a book club'}
+                </button>
+              )}
             </>
           }
         >
           <p style={{ fontSize: 14, lineHeight: 1.5 }}>
-            {names} {readers.length === 1 ? 'is' : 'are'} partway through this book too. Start a
-            club for it and they get an invite.
+            {summary}
+            {!onlyFinished &&
+              ` Start a club for it and ${reading.length === 1 ? 'they get' : 'they each get'} an invite.`}
           </p>
           <div className="co-readers-list">
             {readers.map((reader) => (
@@ -117,8 +137,9 @@ export function PlayerCoReaders({
                 <span className="co-reader-name">
                   <strong>{reader.username}</strong>
                   <small>
-                    {Math.round(readerRatio(reader) * 100)}% through
-                    {reader.listeningNow ? ' · listening now' : ''}
+                    {reader.isFinished
+                      ? 'Finished it'
+                      : `${Math.round(readerRatio(reader) * 100)}% through${reader.listeningNow ? ' · listening now' : ''}`}
                   </small>
                 </span>
                 <span className="co-reader-link">

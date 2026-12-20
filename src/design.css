@@ -13573,6 +13573,33 @@ select.fld {
   background: #52c47b;
 }
 
+/* Finished readers sit at 100%, a step back from people still reading, with a
+   check so the end of the bar reads as "done" rather than "nearly there". */
+.club-progress-markers > span.finished > span {
+  opacity: 0.62;
+}
+
+.club-progress-markers .reader-done {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--c-high);
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-style: normal;
+}
+
+.club-progress-markers .reader-done .ms {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 /* The self-hosted book bars have no thumb inset. */
 .has-markers > .club-progress-markers {
   left: 0;
