@@ -226,7 +226,42 @@ const art = (id, kind = 0) => {
           '#fff9cb',
         )
     }
-    if (kind === 4) {
+    const label = (x, y, t, c, size, anchor = 'middle', weight = 600) =>
+      '<text x="' +
+      x +
+      '" y="' +
+      y +
+      '" fill="' +
+      c +
+      '" font-size="' +
+      size +
+      '" font-weight="' +
+      weight +
+      '" text-anchor="' +
+      anchor +
+      '" font-family="Inter,Arial,sans-serif">' +
+      t +
+      '</text>'
+    const panel = (x, y, w, h) => rect(x, y, w, h, 22, '#0b1019', light, 1).replace('/>', ' fill-opacity=".62" stroke-opacity=".35"/>')
+    if (kind === 4 && data[year].rating) {
+      const counts = data[year].rating.counts,
+        most = Math.max(...counts)
+      drawing += '<g>' + panel(222, 226, 356, 262)
+      for (let k = 4; k >= 0; k--) {
+        const y = 256 + (4 - k) * 46,
+          w = most ? (196 * counts[k]) / most : 0
+        drawing +=
+          label(262, y + 23, k + 1, light, 22, 'end', 700) +
+          path(
+            'M' + 276 + ' ' + (y + 8) + 'l3.5 7 7.7 1.1-5.6 5.4 1.3 7.7-6.9-3.6-6.9 3.6 1.3-7.7-5.6-5.4 7.7-1.1z',
+            light,
+          ) +
+          rect(300, y + 4, 196, 26, 9, '#ffffff', 'none').replace('/>', ' fill-opacity=".08"/>') +
+          (w ? rect(300, y + 4, Math.max(w, 10), 26, 9, k === 4 ? light : mid, light, 1) : '') +
+          label(552, y + 24, counts[k], '#fff6de', 22, 'end', 700)
+      }
+      drawing += '</g>'
+    } else if (kind === 4) {
       for (let i = -2; i <= 2; i++) {
         let d = ''
         for (let j = 0; j < 10; j++) {
@@ -252,14 +287,28 @@ const art = (id, kind = 0) => {
       drawing += '</g>'
     }
     if (kind === 5) {
+      const months = data[year].calendar,
+        max = Math.max(...months),
+        peak = months.indexOf(max)
+      drawing += panel(222, 196, 356, 300)
+      drawing += path('M240 452h320', 'none', light, 1.5).replace('/>', ' stroke-opacity=".5"/>')
       for (let i = 0; i < 12; i++) {
-        let months = data[year].calendar,
-          max = Math.max(...months),
-          peak = months.indexOf(max),
-          h = (211 * months[i]) / max
-        if (!h) continue
-        drawing += rect(246 + i * 26, 457 - h, 18, h, 8, i === peak ? light : mid, light, 1)
+        const h = max ? (190 * months[i]) / max : 0,
+          x = 246 + i * 26
+        drawing +=
+          (h ? rect(x, 452 - h, 18, h, 6, i === peak ? light : mid, light, 1) : '') +
+          label(x + 9, 478, 'JFMAMJJASOND'[i], i === peak ? light : '#fff6de', 15, 'middle', i === peak ? 700 : 500)
       }
+      if (max)
+        drawing += label(
+          Math.min(Math.max(255 + peak * 26, 270), 530),
+          452 - 190 - 14,
+          runtime(max),
+          light,
+          18,
+          'middle',
+          700,
+        )
     }
     if (kind === 6) {
       drawing =
@@ -365,11 +414,17 @@ function cards() {
       runtime(r.seconds / r.days) + ' per active day.',
     ],
     r.streak && ['Longest streak', count(r.streak, 'day'), 'Your longest run of listening days.'],
-    f && [
-      f.stars ? 'A five-star read' : 'Last book finished',
-      f.title || 'Last page turned',
-      f.author ? 'By ' + f.author : 'Finished in ' + year,
-    ],
+    r.rating
+      ? [
+          'Your ratings',
+          r.rating.average.toFixed(1) + ' stars',
+          'Your average across ' + count(r.rating.rated, 'rated book') + '.',
+        ]
+      : f && [
+          'Last book finished',
+          f.title || 'Last page turned',
+          f.author ? 'By ' + f.author : 'Finished in ' + year,
+        ],
     r.month && ['Busiest month', r.month, runtime(Math.max(...r.calendar)) + ' in one month.'],
     r.narrator && [
       'Top narrator',
@@ -508,8 +563,11 @@ const years = (value, exclude) =>
     .map((y) => '<option ' + (+y === value ? 'selected' : '') + '>' + y + '</option>')
     .join('') +
   '</select></label>'
+const flame = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMjAgMjQzIiB3aWR0aD0iMjIwIiBoZWlnaHQ9IjI0MyIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJGbGFtZSBsb2dvIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZmxhbWVHb2xkIiB4MT0iNTgiIHkxPSIxMiIgeDI9IjE2NiIgeTI9IjIzMiIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNFOEI4NjYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjQ4IiBzdG9wLWNvbG9yPSIjQzk5NTQzIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI0E2NkUyNyIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHBhdGggZD0iTSAxMDcuMDAgMTEuMDAgQyAxMDMuMzMgOS4zMywgMTA3LjY3IDIxLjUwLCAxMDcuMDAgMjYuMDAgQyAxMDYuMzMgMzAuNTAsIDEwNy4xNyAzMC42NywgMTAzLjAwIDM4LjAwIEMgOTguODMgNDUuMzMsIDg1LjMzIDYyLjUwLCA4Mi4wMCA3MC4wMCBDIDc4LjY3IDc3LjUwLCA4MS4xNyA3OC42NywgODMuMDAgODMuMDAgQyA4NC44MyA4Ny4zMywgOTIuMDAgOTIuMDAsIDkzLjAwIDk2LjAwIEMgOTQuMDAgMTAwLjAwLCA5MS4xNyAxMDMuMzMsIDg5LjAwIDEwNy4wMCBDIDg2LjgzIDExMC42NywgODIuNjcgMTE2LjUwLCA4MC4wMCAxMTguMDAgQyA3Ny4zMyAxMTkuNTAsIDc0LjY3IDEyMC41MCwgNzMuMDAgMTE2LjAwIEMgNzEuMzMgMTExLjUwLCA3Mi4wMCA5OC4wMCwgNzAuMDAgOTEuMDAgQyA2OC4wMCA4NC4wMCwgNjUuODMgNjguMTcsIDYxLjAwIDc0LjAwIEMgNTYuMTcgNzkuODMsIDQ1LjE3IDExMy4wMCwgNDEuMDAgMTI2LjAwIEMgMzYuODMgMTM5LjAwLCAzNi41MCAxNDMuNTAsIDM2LjAwIDE1Mi4wMCBDIDM1LjUwIDE2MC41MCwgMzYuMzMgMTY5LjMzLCAzOC4wMCAxNzcuMDAgQyAzOS42NyAxODQuNjcsIDQxLjMzIDE5MC42NywgNDYuMDAgMTk4LjAwIEMgNTAuNjcgMjA1LjMzLCA1OS4zMyAyMTUuMzMsIDY2LjAwIDIyMS4wMCBDIDcyLjY3IDIyNi42NywgODIuMzMgMjMwLjMzLCA4Ni4wMCAyMzIuMDAgQyA4OS42NyAyMzMuNjcsIDg5LjMzIDIzMy4xNywgODguMDAgMjMxLjAwIEMgODYuNjcgMjI4LjgzLCA4MC44MyAyMjQuMTcsIDc4LjAwIDIxOS4wMCBDIDc1LjE3IDIxMy44MywgNzIuMDAgMjA4LjAwLCA3MS4wMCAyMDAuMDAgQyA3MC4wMCAxOTIuMDAsIDY5LjgzIDE3OS44MywgNzIuMDAgMTcxLjAwIEMgNzQuMTcgMTYyLjE3LCA3NC41MCAxNjAuNjcsIDg0LjAwIDE0Ny4wMCBDIDkzLjUwIDEzMy4zMywgMTIwLjUwIDEwMS44MywgMTI5LjAwIDg5LjAwIEMgMTM3LjUwIDc2LjE3LCAxMzQuMDAgNzYuMDAsIDEzNS4wMCA3MC4wMCBDIDEzNi4wMCA2NC4wMCwgMTM2LjAwIDU4LjY3LCAxMzUuMDAgNTMuMDAgQyAxMzQuMDAgNDcuMzMsIDEzMy42NyA0My4wMCwgMTI5LjAwIDM2LjAwIEMgMTI0LjMzIDI5LjAwLCAxMTAuNjcgMTIuNjcsIDEwNy4wMCAxMS4wMCBaIiBmaWxsPSJ1cmwoI2ZsYW1lR29sZCkiLz4KICA8cGF0aCBkPSJNIDE2NS4wMCA3Mi4wMCBDIDE2Mi41MCA3Mi4zMywgMTU1LjgzIDgyLjUwLCAxNTMuMDAgOTAuMDAgQyAxNTAuMTcgOTcuNTAsIDE0OS42NyAxMTIuMTcsIDE0OC4wMCAxMTcuMDAgQyAxNDYuMzMgMTIxLjgzLCAxNDQuNjcgMTE5LjMzLCAxNDMuMDAgMTE5LjAwIEMgMTQxLjMzIDExOC42NywgMTM5LjgzIDExOC44MywgMTM4LjAwIDExNS4wMCBDIDEzNi4xNyAxMTEuMTcsIDEzNC41MCA5Ni4xNywgMTMyLjAwIDk2LjAwIEMgMTI5LjUwIDk1LjgzLCAxMjQuMDAgMTA3LjY3LCAxMjMuMDAgMTE0LjAwIEMgMTIyLjAwIDEyMC4zMywgMTIxLjY3IDEyNi42NywgMTI2LjAwIDEzNC4wMCBDIDEzMC4zMyAxNDEuMzMsIDE0My42NyAxNTAuMzMsIDE0OS4wMCAxNTguMDAgQyAxNTQuMzMgMTY1LjY3LCAxNTcuMTcgMTcxLjE3LCAxNTguMDAgMTgwLjAwIEMgMTU4LjgzIDE4OC44MywgMTU3LjAwIDIwMi4zMywgMTU0LjAwIDIxMS4wMCBDIDE1MS4wMCAyMTkuNjcsIDEzOS4wMCAyMzAuMDAsIDE0MC4wMCAyMzIuMDAgQyAxNDEuMDAgMjM0LjAwLCAxNTQuMDAgMjI3LjAwLCAxNjAuMDAgMjIzLjAwIEMgMTY2LjAwIDIxOS4wMCwgMTcxLjUwIDIxMy42NywgMTc2LjAwIDIwOC4wMCBDIDE4MC41MCAyMDIuMzMsIDE4NC4zMyAxOTUuMDAsIDE4Ny4wMCAxODkuMDAgQyAxODkuNjcgMTgzLjAwLCAxOTEuNTAgMTgxLjAwLCAxOTIuMDAgMTcyLjAwIEMgMTkyLjUwIDE2My4wMCwgMTk0LjAwIDE0OS4wMCwgMTkwLjAwIDEzNS4wMCBDIDE4Ni4wMCAxMjEuMDAsIDE3Mi4xNyA5OC41MCwgMTY4LjAwIDg4LjAwIEMgMTYzLjgzIDc3LjUwLCAxNjcuNTAgNzEuNjcsIDE2NS4wMCA3Mi4wMCBaIiBmaWxsPSJ1cmwoI2ZsYW1lR29sZCkiLz4KICA8cGF0aCBkPSJNIDExNS4wMCAxNTguMDAgQyAxMTAuMDAgMTU2LjY3LCAxMDQuODMgMTY1LjAwLCAxMDIuMDAgMTcwLjAwIEMgOTkuMTcgMTc1LjAwLCA5Ny44MyAxODMuNTAsIDk4LjAwIDE4OC4wMCBDIDk4LjE3IDE5Mi41MCwgOTkuMTcgMTk0LjE3LCAxMDMuMDAgMTk3LjAwIEMgMTA2LjgzIDE5OS44MywgMTE3LjgzIDIwMS4xNywgMTIxLjAwIDIwNS4wMCBDIDEyNC4xNyAyMDguODMsIDExOS44MyAyMTkuMzMsIDEyMi4wMCAyMjAuMDAgQyAxMjQuMTcgMjIwLjY3LCAxMzEuNTAgMjEzLjgzLCAxMzQuMDAgMjA5LjAwIEMgMTM2LjUwIDIwNC4xNywgMTM3LjMzIDE5Ni4xNywgMTM3LjAwIDE5MS4wMCBDIDEzNi42NyAxODUuODMsIDEzNS42NyAxODMuNTAsIDEzMi4wMCAxNzguMDAgQyAxMjguMzMgMTcyLjUwLCAxMjAuMDAgMTU5LjMzLCAxMTUuMDAgMTU4LjAwIFoiIGZpbGw9InVybCgjZmxhbWVHb2xkKSIvPgo8L3N2Zz4K'
 const brand =
-  '<strong><img alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMjAgMjQzIiB3aWR0aD0iMjIwIiBoZWlnaHQ9IjI0MyIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJGbGFtZSBsb2dvIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZmxhbWVHb2xkIiB4MT0iNTgiIHkxPSIxMiIgeDI9IjE2NiIgeTI9IjIzMiIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNFOEI4NjYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjQ4IiBzdG9wLWNvbG9yPSIjQzk5NTQzIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI0E2NkUyNyIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHBhdGggZD0iTSAxMDcuMDAgMTEuMDAgQyAxMDMuMzMgOS4zMywgMTA3LjY3IDIxLjUwLCAxMDcuMDAgMjYuMDAgQyAxMDYuMzMgMzAuNTAsIDEwNy4xNyAzMC42NywgMTAzLjAwIDM4LjAwIEMgOTguODMgNDUuMzMsIDg1LjMzIDYyLjUwLCA4Mi4wMCA3MC4wMCBDIDc4LjY3IDc3LjUwLCA4MS4xNyA3OC42NywgODMuMDAgODMuMDAgQyA4NC44MyA4Ny4zMywgOTIuMDAgOTIuMDAsIDkzLjAwIDk2LjAwIEMgOTQuMDAgMTAwLjAwLCA5MS4xNyAxMDMuMzMsIDg5LjAwIDEwNy4wMCBDIDg2LjgzIDExMC42NywgODIuNjcgMTE2LjUwLCA4MC4wMCAxMTguMDAgQyA3Ny4zMyAxMTkuNTAsIDc0LjY3IDEyMC41MCwgNzMuMDAgMTE2LjAwIEMgNzEuMzMgMTExLjUwLCA3Mi4wMCA5OC4wMCwgNzAuMDAgOTEuMDAgQyA2OC4wMCA4NC4wMCwgNjUuODMgNjguMTcsIDYxLjAwIDc0LjAwIEMgNTYuMTcgNzkuODMsIDQ1LjE3IDExMy4wMCwgNDEuMDAgMTI2LjAwIEMgMzYuODMgMTM5LjAwLCAzNi41MCAxNDMuNTAsIDM2LjAwIDE1Mi4wMCBDIDM1LjUwIDE2MC41MCwgMzYuMzMgMTY5LjMzLCAzOC4wMCAxNzcuMDAgQyAzOS42NyAxODQuNjcsIDQxLjMzIDE5MC42NywgNDYuMDAgMTk4LjAwIEMgNTAuNjcgMjA1LjMzLCA1OS4zMyAyMTUuMzMsIDY2LjAwIDIyMS4wMCBDIDcyLjY3IDIyNi42NywgODIuMzMgMjMwLjMzLCA4Ni4wMCAyMzIuMDAgQyA4OS42NyAyMzMuNjcsIDg5LjMzIDIzMy4xNywgODguMDAgMjMxLjAwIEMgODYuNjcgMjI4LjgzLCA4MC44MyAyMjQuMTcsIDc4LjAwIDIxOS4wMCBDIDc1LjE3IDIxMy44MywgNzIuMDAgMjA4LjAwLCA3MS4wMCAyMDAuMDAgQyA3MC4wMCAxOTIuMDAsIDY5LjgzIDE3OS44MywgNzIuMDAgMTcxLjAwIEMgNzQuMTcgMTYyLjE3LCA3NC41MCAxNjAuNjcsIDg0LjAwIDE0Ny4wMCBDIDkzLjUwIDEzMy4zMywgMTIwLjUwIDEwMS44MywgMTI5LjAwIDg5LjAwIEMgMTM3LjUwIDc2LjE3LCAxMzQuMDAgNzYuMDAsIDEzNS4wMCA3MC4wMCBDIDEzNi4wMCA2NC4wMCwgMTM2LjAwIDU4LjY3LCAxMzUuMDAgNTMuMDAgQyAxMzQuMDAgNDcuMzMsIDEzMy42NyA0My4wMCwgMTI5LjAwIDM2LjAwIEMgMTI0LjMzIDI5LjAwLCAxMTAuNjcgMTIuNjcsIDEwNy4wMCAxMS4wMCBaIiBmaWxsPSJ1cmwoI2ZsYW1lR29sZCkiLz4KICA8cGF0aCBkPSJNIDE2NS4wMCA3Mi4wMCBDIDE2Mi41MCA3Mi4zMywgMTU1LjgzIDgyLjUwLCAxNTMuMDAgOTAuMDAgQyAxNTAuMTcgOTcuNTAsIDE0OS42NyAxMTIuMTcsIDE0OC4wMCAxMTcuMDAgQyAxNDYuMzMgMTIxLjgzLCAxNDQuNjcgMTE5LjMzLCAxNDMuMDAgMTE5LjAwIEMgMTQxLjMzIDExOC42NywgMTM5LjgzIDExOC44MywgMTM4LjAwIDExNS4wMCBDIDEzNi4xNyAxMTEuMTcsIDEzNC41MCA5Ni4xNywgMTMyLjAwIDk2LjAwIEMgMTI5LjUwIDk1LjgzLCAxMjQuMDAgMTA3LjY3LCAxMjMuMDAgMTE0LjAwIEMgMTIyLjAwIDEyMC4zMywgMTIxLjY3IDEyNi42NywgMTI2LjAwIDEzNC4wMCBDIDEzMC4zMyAxNDEuMzMsIDE0My42NyAxNTAuMzMsIDE0OS4wMCAxNTguMDAgQyAxNTQuMzMgMTY1LjY3LCAxNTcuMTcgMTcxLjE3LCAxNTguMDAgMTgwLjAwIEMgMTU4LjgzIDE4OC44MywgMTU3LjAwIDIwMi4zMywgMTU0LjAwIDIxMS4wMCBDIDE1MS4wMCAyMTkuNjcsIDEzOS4wMCAyMzAuMDAsIDE0MC4wMCAyMzIuMDAgQyAxNDEuMDAgMjM0LjAwLCAxNTQuMDAgMjI3LjAwLCAxNjAuMDAgMjIzLjAwIEMgMTY2LjAwIDIxOS4wMCwgMTcxLjUwIDIxMy42NywgMTc2LjAwIDIwOC4wMCBDIDE4MC41MCAyMDIuMzMsIDE4NC4zMyAxOTUuMDAsIDE4Ny4wMCAxODkuMDAgQyAxODkuNjcgMTgzLjAwLCAxOTEuNTAgMTgxLjAwLCAxOTIuMDAgMTcyLjAwIEMgMTkyLjUwIDE2My4wMCwgMTk0LjAwIDE0OS4wMCwgMTkwLjAwIDEzNS4wMCBDIDE4Ni4wMCAxMjEuMDAsIDE3Mi4xNyA5OC41MCwgMTY4LjAwIDg4LjAwIEMgMTYzLjgzIDc3LjUwLCAxNjcuNTAgNzEuNjcsIDE2NS4wMCA3Mi4wMCBaIiBmaWxsPSJ1cmwoI2ZsYW1lR29sZCkiLz4KICA8cGF0aCBkPSJNIDExNS4wMCAxNTguMDAgQyAxMTAuMDAgMTU2LjY3LCAxMDQuODMgMTY1LjAwLCAxMDIuMDAgMTcwLjAwIEMgOTkuMTcgMTc1LjAwLCA5Ny44MyAxODMuNTAsIDk4LjAwIDE4OC4wMCBDIDk4LjE3IDE5Mi41MCwgOTkuMTcgMTk0LjE3LCAxMDMuMDAgMTk3LjAwIEMgMTA2LjgzIDE5OS44MywgMTE3LjgzIDIwMS4xNywgMTIxLjAwIDIwNS4wMCBDIDEyNC4xNyAyMDguODMsIDExOS44MyAyMTkuMzMsIDEyMi4wMCAyMjAuMDAgQyAxMjQuMTcgMjIwLjY3LCAxMzEuNTAgMjEzLjgzLCAxMzQuMDAgMjA5LjAwIEMgMTM2LjUwIDIwNC4xNywgMTM3LjMzIDE5Ni4xNywgMTM3LjAwIDE5MS4wMCBDIDEzNi42NyAxODUuODMsIDEzNS42NyAxODMuNTAsIDEzMi4wMCAxNzguMDAgQyAxMjguMzMgMTcyLjUwLCAxMjAuMDAgMTU5LjMzLCAxMTUuMDAgMTU4LjAwIFoiIGZpbGw9InVybCgjZmxhbWVHb2xkKSIvPgo8L3N2Zz4K">HearthShelf</strong>'
+  '<strong><img alt="" src="' +
+  flame +
+  '"><span class="wm" aria-label="HearthShelf"><span>Hearth</span><b>Shelf</b></span></strong>'
 
 function fireplace() {
   return (
@@ -547,6 +605,103 @@ const colors = [
   '#281a14',
   '#19223d',
 ]
+function authorArt(row, line, text) {
+  const total = row.author.count
+  const colors = ['#803e50', '#295267', '#995434', '#4e466d', '#32625c']
+  const gilt = '#ffcf91'
+  let art = line('M187 450H613', 6)
+  if (total <= 10) {
+    const pitch = Math.min(55, 420 / total)
+    const half = (pitch - 5) / 2
+    for (let j = 0; j < total; j++) {
+      const x = 400 + (j - (total - 1) / 2) * pitch
+      const h = 136 + Math.abs(Math.sin(j * 2)) * 112
+      art += '<g class="spine" style="animation-delay:' + j * 0.07 + 's">' +
+        '<rect x="' + (x - half) + '" y="' + (446 - h) + '" width="' + (2 * half) +
+        '" height="' + h + '" rx="6" fill="' + colors[j % colors.length] +
+        '" stroke="' + gilt + '" stroke-width="2"/>' +
+        line('M' + (x - half + 4) + ' ' + (464 - h) + 'H' + (x + half - 4) +
+          'm0 6H' + (x - half + 4) +
+          'M' + (x - half + 4) + ' 424H' + (x + half - 4) + 'm0 6H' + (x - half + 4), 2) +
+        text(x, 405, j + 1, 22) + '</g>'
+    }
+    return art
+  }
+
+  // Keep the illustration and its export identical, even when reopening a card.
+  const titles = [...(row.authorTitles || [])]
+  let seed = row.year + total
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  const stacks = [Math.min(9, Math.ceil(total / 2) + 1), Math.min(8, Math.floor(total / 2) - 1)]
+  const canvas = document.createElement('canvas').getContext('2d')
+  canvas.font = 'bold 17px Georgia, serif'
+  const label = (title, width) => {
+    if (canvas.measureText(title).width <= width) return title
+    const chars = Array.from(title).slice(0, 24)
+    while (chars.length && canvas.measureText(chars.join('') + '…').width > width) chars.pop()
+    return chars.join('').trimEnd() + '…'
+  }
+  for (let side = 0; side < 2; side++) {
+    let y = 447
+    const levels = stacks[side]
+    for (let j = 0; j < levels; j++) {
+      const x = (side ? 505 : 295) + Math.round(random() * 14 - 7)
+      const width = 166 + Math.round(random() * 28)
+      const height = Math.min(36, Math.floor(240 / levels)) + Math.round(random() * 4 - 2)
+      y -= height
+      const tilt = (random() - 0.5) * 1.4
+      const name = j % 2 === side && titles.length
+        ? titles.splice(Math.floor(random() * titles.length), 1)[0] : ''
+      const color = colors[(j * 2 + side + row.year) % colors.length]
+      art += '<g transform="translate(' + (x - width / 2) + ' ' + y + ') rotate(' + tilt + ' ' + width / 2 + ' 0)">' +
+        '<g class="falling-book" style="animation-delay:' + (j * 145 + side * 72) + 'ms">' +
+        '<rect width="' + width + '" height="' + height + '" rx="5" fill="' + color + '" stroke="' + gilt + '" stroke-width="1.6"/>' +
+        line('M4 4H' + (width - 4), 2, '#ffffff36') +
+        line('M4 ' + (height - 4) + 'H' + (width - 4), 4, '#160d203d')
+      for (const edge of [11,16,width-16,width-11])
+        art += line('M' + edge + ' 2V' + (height - 2), 1.5, gilt)
+      if (name) {
+        art += '<g font-weight="bold">' + text(width / 2, height / 2 + 6, escapeText(label(name, width - 43)), 17) + '</g>'
+      } else {
+        art += line('M' + (width / 2 - 40) + ' ' + height / 2 + 'h27m26 0h27', 1.5, gilt) +
+          line('M' + (width / 2 - 6) + ' ' + height / 2 + 'l6 -5 6 5 -6 5Z', 1.6, gilt)
+      }
+      art += '</g></g>'
+    }
+  }
+  return art
+}
+
+function weekdayArt(row, line, text) {
+  const peak = Math.max(...row.weekdays)
+  const base = 416
+  let graph = ''
+  for (let tick = 0; tick <= 4; tick++) {
+    graph += line('M190 ' + (base - tick * 44) + 'H610', tick ? 1 : 2, tick ? '#ffffff29' : '#ffffff73')
+  }
+  row.weekdays.forEach((seconds, day) => {
+    const x = 220 + day * 60
+    const height = peak ? 176 * seconds / peak : 0
+    const y = base - height
+    const best = seconds > 0 && seconds === peak
+    const ink = best ? '#ffcf80' : '#f5efff'
+    const fill = best ? '#ffbf69' : '#b6b1f6'
+    const minutes = Math.round(seconds / 60)
+    const value = minutes >= 60 ? Math.floor(minutes / 60) + 'h' : runtime(seconds)
+    graph += '<g class="weekday" font-weight="' + (best ? 'bold' : 'normal') + '">'
+    if (height) {
+      const r = Math.min(height, 8)
+      graph += '<path fill="' + fill + '" d="M' + (x - 16) + ' ' + base + 'V' + (y + r) +
+        'q0 -' + r + ' ' + r + ' -' + r + 'h' + (32 - 2 * r) + 'q' + r + ' 0 ' + r + ' ' + r + 'V' + base + 'Z"/>'
+    }
+    const remainder = minutes >= 60 && minutes % 60
+    graph += text(x, y - (remainder ? 29 : 10), value, 19, ink)
+    if (remainder) graph += text(x, y - 10, remainder + 'm', 16, ink)
+    graph += text(x, 448, ['Mo','Tu','We','Th','Fr','Sa','Su'][day], 22, ink) + '</g>'
+  })
+  return graph
+}
+
 function special(id, i) {
   let accent = ['#ffba60', '#ff99b6', '#85ecd5', '#ffc788', '#ffb257', '#b6adff'][i - 7]
   let a =
@@ -596,7 +751,7 @@ function special(id, i) {
   for (let j = 0; j < 110; j++) {
     let x = 400 + Math.sin(j * 7.4) * 310,
       y = 140 + ((j * 73) % 374)
-    if (Math.abs(x - 400) > 186) a += dot(x, y, 1.2 + (j % 3), accent, j * 0.27)
+    if (Math.abs(x - 400) > (i === 12 ? 222 : 186)) a += dot(x, y, 1.2 + (j % 3), accent, j * 0.27)
   }
   if (i === 7 || i === 8) {
     let mins = lengths(year)[i - 7] / 60
@@ -647,52 +802,9 @@ function special(id, i) {
         )
     })
   } else if (i === 10) {
-    let n = Math.min(data[year].author.count, 7),
-      w = 55
-    for (let j = 0; j < n; j++) {
-      let x = 400 + (j - (n - 1) / 2) * w,
-        h = 136 + Math.abs(Math.sin(j * 2)) * 112
-      a +=
-        '<g class="spine" style="animation-delay:' +
-        j * 0.09 +
-        's"><rect x="' +
-        (x - 25) +
-        '" y="' +
-        (446 - h) +
-        '" width="50" height="' +
-        h +
-        '" rx="6" fill="' +
-        ['#894453', '#325361', '#965b34'][j % 3] +
-        '" stroke="' +
-        accent +
-        '" stroke-width="2"/>' +
-        line(
-          'M' + (x - 20) + ' ' + (464 - h) + 'h40m-40 6h40M' + (x - 20) + ' 424h40m-40 6h40',
-          2,
-        ) +
-        text(x, 405, j + 1, 23) +
-        '</g>'
-    }
-    a += line('M187 450H613', 6)
+    a += authorArt(data[year], line, text)
   } else if (i === 12) {
-    let day = data[year].weekday
-    let weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-    weekdays.forEach((d, j) => {
-      let x = 238 + j * 54
-      for (let k = 0; k < 8; k++)
-        a += dot(
-          x,
-          388 - k * 24,
-          7,
-          d === day
-            ? '#ffcf80'
-            : k < Math.round((8 * data[year].weekdays[j]) / Math.max(...data[year].weekdays))
-              ? accent
-              : '#ffffff22',
-          j * 0.23 + k * 0.08,
-        )
-      a += text(x, 438, d.slice(0, 2), 22, d === day ? '#ffcf80' : '#fff3de')
-    })
+    a += weekdayArt(data[year], line, text)
   }
   return a + '</svg>'
 }
@@ -985,6 +1097,35 @@ function exportCard() {
     if ($('.preview')) $('.preview').textContent = 'Unable to prepare this image. Please try again.'
   })
 }
+async function wordmark(ctx, y, size) {
+  await Promise.all([
+    document.fonts.load('400 ' + size + 'px "HS Wordmark"'),
+    document.fonts.load('700 ' + size + 'px "HS Wordmark"'),
+  ]).catch(() => {})
+  const logo = new Image()
+  logo.src = flame
+  await logo.decode().catch(() => {})
+  const family = '"HS Wordmark", Georgia, serif',
+    lh = size * 1.25,
+    lw = (lh * 220) / 243,
+    gap = size * 0.32
+  ctx.save()
+  ctx.textAlign = 'left'
+  ctx.font = '400 ' + size + 'px ' + family
+  const a = ctx.measureText('Hearth').width
+  ctx.font = '700 ' + size + 'px ' + family
+  const b = ctx.measureText('Shelf').width
+  let x = 540 - (lw + gap + a + b) / 2
+  if (logo.complete && logo.naturalWidth) ctx.drawImage(logo, x, y - size * 0.98, lw, lh)
+  x += lw + gap
+  ctx.font = '400 ' + size + 'px ' + family
+  ctx.fillStyle = '#bd863f'
+  ctx.fillText('Hearth', x, y)
+  ctx.font = '700 ' + size + 'px ' + family
+  ctx.fillStyle = '#f0e6d6'
+  ctx.fillText('Shelf', x + a, y)
+  ctx.restore()
+}
 async function share() {
   let i = index,
     [tag, title, copy] = cards()[i],
@@ -1058,6 +1199,7 @@ async function share() {
       h = book.height * scale
     ctx.drawImage(book, 540 - w / 2, 833 - h / 2, w, h)
   }
+  await wordmark(ctx, 1293, 48)
   if (!i) {
     let choices = [
       ['Top author', r.author?.name],
@@ -1095,12 +1237,10 @@ async function share() {
         ctx.font = '48px Georgia,serif'
         ctx.fillText(value, x, 1141, 455)
       })
-      write('HearthShelf', 1297, 'bold 50px Georgia,serif', '#ffdb92')
     }
     form.onchange = compose
     compose()
   }
-  write('HearthShelf', 1297, 'bold 50px Georgia,serif', '#ffdb92')
   preview.replaceChildren(canvas)
   if (window.ReactNativeWebView) {
     footer.innerHTML = button('send', 'share', 'Share image', 'primary')

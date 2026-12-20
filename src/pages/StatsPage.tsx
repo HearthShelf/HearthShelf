@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { finishedFromProgress, type LeaderboardWindow } from '@hearthshelf/core'
 import { getListeningStats, getMe, meKeys } from '@/api/me'
-import { RecapShare } from '@/components/stats/RecapShare'
+import { RecapShareButton } from '@/components/stats/RecapShare'
 import { useAuthStore } from '@/store/authStore'
 import { getLeaderboard, socialKeys } from '@/api/social'
 import { Cover, tintFor } from '@/components/common/Cover'
@@ -135,9 +135,12 @@ export function StatsPage() {
 
   return (
     <div className="page fade-in">
-      <div className="page-head">
-        <div className="eyebrow">Insights</div>
-        <h1 className="title-xl">Your stats</h1>
+      <div className="page-head" style={{ display: 'flex', alignItems: 'flex-end', gap: 12 }}>
+        <div style={{ marginRight: 'auto' }}>
+          <div className="eyebrow">Insights</div>
+          <h1 className="title-xl">Your stats</h1>
+        </div>
+        <RecapShareButton days={data.days} finished={finished} loadCover={loadCover} />
       </div>
 
       <YearReview />
@@ -153,9 +156,6 @@ export function StatsPage() {
           across {bookCount} {bookCount === 1 ? 'book' : 'books'}
         </div>
       </div>
-
-      <SectionHead icon="ios_share" title="Share your listening" />
-      <RecapShare days={data.days} finished={finished} loadCover={loadCover} />
 
       <div className="stat-tiles">
         <div className="tile">

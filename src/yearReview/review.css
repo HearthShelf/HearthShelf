@@ -39,10 +39,17 @@ header {
   gap: 12px;
 }
 strong {
-  font: bold 26px var(--serif);
+  font: 26px "HS Wordmark", var(--serif);
   margin-right: auto;
-  letter-spacing: -1px;
   gap: 9px;
+}
+.wm span {
+  font-weight: 400;
+  color: #bd863f;
+}
+.wm b {
+  font-weight: 700;
+  color: #f0e6d6;
 }
 strong img {
   width: 32px;
@@ -1118,13 +1125,34 @@ body:has(dialog[open]) main *:after,
 .mobile .words p {
   text-wrap: balance;
 }
-.p12 circle[fill="#ffcf80"] {
-  animation: none;
-  opacity: 1;
-  filter: drop-shadow(0 0 4px #ffa359);
+@keyframes book-drop {
+  0% {
+    opacity: 0;
+    transform: translate(28px, -620px) rotate(-14deg);
+    animation-timing-function: cubic-bezier(.42, 0, 1, 1);
+  }
+  22% { opacity: 1; }
+  76% {
+    transform: translateY(0) rotate(0);
+    animation-timing-function: ease-out;
+  }
+  87% {
+    transform: translateY(-8px) rotate(2deg);
+    animation-timing-function: ease-in;
+  }
+  100% { transform: translateY(0); }
 }
-.p12 circle[fill="#ffffff22"] {
-  animation: none;
+.p10 .special {
+  overflow: visible;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .view .falling-book,
+  .mobile .falling-book,
+  .gallery .tile:hover .falling-book {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: book-drop .72s both;
+  }
 }
 @media (max-height: 690px) {
   .mobile .poster:not(.p0) .special {
