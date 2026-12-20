@@ -6,6 +6,7 @@
 // happens (e.g. ABS's db isn't mapped on a slim deploy).
 
 import { useAuthStore } from '@/store/authStore'
+import { normalizeContactLinks } from '@hearthshelf/core'
 import type {
   HSCoReader,
   HSCoReadersResponse,
@@ -76,7 +77,9 @@ export async function getProfile(userId: string): Promise<ProfileResult> {
     if (!res.ok) return { status: 'unavailable' }
     const data = (await res.json()) as HSProfileResponse
     if (!data || data.available !== true) return { status: 'unavailable' }
-    return { status: 'ok', profile: data }
+    // Re-cleaned: a chip's href comes from this, so nothing may become a link
+    // the shared grammar would refuse.
+    return { status: 'ok', profile: { ...data, contacts: normalizeContactLinks(data.contacts) } }
   } catch {
     return { status: 'unavailable' }
   }

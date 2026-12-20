@@ -31,6 +31,7 @@ import {
 import { getExplicitSharePrefs } from '../settings.js'
 import { getCommunityConfig, setCommunityConfig } from '../community.js'
 import { callerNow } from '../lib/stats.js'
+import { getContactLinksFor } from '../lib/contactLinks.js'
 
 const LEADERBOARD_LIMIT = 100
 const WINDOWS = new Set(['week', 'month', 'all'])
@@ -237,20 +238,25 @@ export async function handleSocial(req, res, url, ctx) {
     // Only what the VIEWER may see in ABS (library, tag, explicit limits): the
     // database reads below know nothing about who is looking.
     const access = isMe ? null : await getViewerAccess(ctx.userId)
-    const [me, target, listeningRaw, finishedRaw, myFinished, yearsInReview] = await Promise.all([
-      getUserCompareStats(ctx.userId, yearStart),
-      getUserCompareStats(targetUserId, yearStart),
-      listeningShared ? getUserCurrentListen(targetUserId, LISTENING_CUTOFF_MS) : null,
-      readShared ? getUserFinishedBooks(targetUserId) : [],
-      // The caller's own finishes, so the client can mark which of the target's
-      // books they've both read without a second round trip. Never privacy-gated
-      // (it's the caller's own data); skipped when the target's list is hidden,
-      // since there'd be nothing to intersect with.
-      readShared && !isMe ? getUserFinishedBooks(ctx.userId) : [],
-      // Same gate as `finished`: a per-year recap of someone's reading is the
-      // same data shareReadBooks protects, just aggregated.
-      readShared ? getYearsInReviewForUser(targetUserId, access?.mediaIds ?? null) : [],
-    ])
+    const [me, target, listeningRaw, finishedRaw, myFinished, yearsInReview, contacts] =
+      await Promise.all([
+        getUserCompareStats(ctx.userId, yearStart),
+        getUserCompareStats(targetUserId, yearStart),
+        listeningShared ? getUserCurrentListen(targetUserId, LISTENING_CUTOFF_MS) : null,
+        readShared ? getUserFinishedBooks(targetUserId) : [],
+        // The caller's own finishes, so the client can mark which of the target's
+        // books they've both read without a second round trip. Never privacy-gated
+        // (it's the caller's own data); skipped when the target's list is hidden,
+        // since there'd be nothing to intersect with.
+        readShared && !isMe ? getUserFinishedBooks(ctx.userId) : [],
+        // Same gate as `finished`: a per-year recap of someone's reading is the
+        // same data shareReadBooks protects, just aggregated.
+        readShared ? getYearsInReviewForUser(targetUserId, access?.mediaIds ?? null) : [],
+        // "Find me elsewhere" handles. Gated by the member's own per-server switch
+        // on their HearthShelf account, which the control plane enforces; being on
+        // the roster (gate 1) is what lets the caller see the profile at all.
+        getContactLinksFor(targetUserId),
+      ])
     const listening =
       listeningRaw && canSeeItem(access, listeningRaw.libraryItemId) ? listeningRaw : null
     const finished = (finishedRaw ?? []).filter((b) => canSeeItem(access, b.libraryItemId))
@@ -283,6 +289,7 @@ export async function handleSocial(req, res, url, ctx) {
         finished: finishedOut,
         sharedCount,
         yearsInReview: yearsInReview ?? [],
+        contacts: contacts ?? [],
       }),
       true
     )
@@ -304,7 +311,8 @@ export async function handleSocial(req, res, url, ctx) {
     const yearStart = `${now.getUTCFullYear()}-01-01`
 
     const me = await getUserCompareStats(ctx.userId, yearStart)
-    if (!me) return (json(res, 200, { available: false, scope: 'server', me: null, target: null }), true)
+    if (!me)
+      return (json(res, 200, { available: false, scope: 'server', me: null, target: null }), true)
 
     const targetUserId = url.searchParams.get('userId') || ''
     if (targetUserId) {
@@ -342,7 +350,8 @@ export async function handleSocial(req, res, url, ctx) {
 
     // Default: compare against the server-wide per-user average.
     const target = await getServerAggregateStats(yearStart)
-    if (!target) return (json(res, 200, { available: false, scope: 'server', me: null, target: null }), true)
+    if (!target)
+      return (json(res, 200, { available: false, scope: 'server', me: null, target: null }), true)
     return (json(res, 200, { available: true, scope: 'server', me, target }), true)
   }
 

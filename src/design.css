@@ -4668,6 +4668,53 @@
   font-weight: 500;
 }
 
+/* "Find me elsewhere" chips on a profile. */
+.contact-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.contact-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 12px 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+  text-decoration: none;
+  transition:
+    border-color 0.14s,
+    background 0.14s;
+}
+.contact-chip:hover,
+.contact-chip:focus-visible {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.contact-chip .ms {
+  font-size: 16px;
+  color: var(--primary);
+}
+.contact-chip-kind {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.contact-chip-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+.profile-contacts-hint {
+  margin-top: var(--s2);
+  font-size: 12px;
+}
+
 .profile-hero {
   margin-bottom: var(--s6);
 }

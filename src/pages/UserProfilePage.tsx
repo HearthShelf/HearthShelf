@@ -10,6 +10,7 @@ import { SectionHead } from '@/components/common/SectionHead'
 import { Icon } from '@/components/common/Icon'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ErrorState } from '@/components/common/ErrorState'
+import { ContactLinks } from '@/components/social/ContactLinks'
 
 // Compact "3h 20m" / "45m" from seconds.
 function hmLabel(seconds: number): string {
@@ -232,7 +233,10 @@ function FinishedShelf({
     <div className="section">
       <SectionHead icon="menu_book" title="Finished books" />
       <div className="toolbar2" style={{ marginBottom: 12 }}>
-        <button className={'pill' + (filter === 'all' ? ' on' : '')} onClick={() => setFilter('all')}>
+        <button
+          className={'pill' + (filter === 'all' ? ' on' : '')}
+          onClick={() => setFilter('all')}
+        >
           All {profile.finished.length}
         </button>
         <button
@@ -267,7 +271,11 @@ function FinishedShelf({
               <div className="b-meta">
                 <div className="b-title">{b.title || 'Untitled'}</div>
                 <div className="b-author">
-                  {b.alsoMine ? <span className="badge-pill">Both read</span> : yearOf(b.finishedAt)}
+                  {b.alsoMine ? (
+                    <span className="badge-pill">Both read</span>
+                  ) : (
+                    yearOf(b.finishedAt)
+                  )}
                 </div>
               </div>
             </div>
@@ -364,6 +372,25 @@ export function UserProfilePage() {
             {Math.round(profile.target.secondsListened / 3600)}h listened &middot;{' '}
             {profile.target.booksFinished} books finished
           </p>
+          {profile.contacts && profile.contacts.length > 0 && (
+            <ContactLinks links={profile.contacts} />
+          )}
+          {profile.isMe && (
+            <p className="page-sub profile-contacts-hint">
+              {profile.contacts?.length
+                ? 'Change your contact links'
+                : 'Add your Discord or other contact links'}{' '}
+              in your{' '}
+              <a
+                href="https://app.hearthshelf.com/account/contacts"
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                HearthShelf account
+              </a>
+              .
+            </p>
+          )}
         </div>
       </div>
 

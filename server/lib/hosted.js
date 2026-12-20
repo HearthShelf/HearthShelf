@@ -502,6 +502,22 @@ export async function getLinkedAbsUserIds(serverId) {
   return r.rows.map((row) => ({ absUserId: String(row.abs_user_id), email: String(row.email) }))
 }
 
+// The HearthShelf account ids (control-plane subjects) behind these ABS users on
+// this server - only members who have signed in through their HearthShelf
+// account have one. Used to ask the control plane for account-level data such
+// as contact links. Purely local.
+export async function getCpSubjectsForAbsUsers(serverId, absUserIds) {
+  await ensure()
+  const ids = [...new Set((absUserIds || []).filter(Boolean).map(String))]
+  if (!ids.length) return new Map()
+  const r = await db.execute({
+    sql: `SELECT abs_user_id, cp_subject FROM hosted_user_keys
+           WHERE server_id = ? AND abs_user_id IN (${ids.map(() => '?').join(',')})`,
+    args: [serverId, ...ids],
+  })
+  return new Map(r.rows.map((row) => [String(row.abs_user_id), String(row.cp_subject)]))
+}
+
 // Drop the cached per-user key for a removed ABS user. Without this the stale
 // key survives their deletion, and a re-invite would reuse a row pointing at an
 // ABS user id that no longer exists.
