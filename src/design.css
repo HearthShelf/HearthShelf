@@ -13535,7 +13535,9 @@ select.fld {
 }
 
 .sel-pop {
-  min-width: 100%;
+  /* Drawn in a portal, so it must clear every overlay it can open from
+     (dialogs are 60, trays and sheets 80). */
+  z-index: 90;
 }
 
 .sel-pop .mp-item.active {

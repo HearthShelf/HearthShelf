@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from '@/components/common/Icon'
 
 export interface SelectOption {
@@ -67,6 +68,7 @@ export function SelectField({
   const listRef = useRef<HTMLDivElement>(null)
   const typeahead = useRef({ buffer: '', at: 0 })
   const listId = useId()
+  const [place, setPlace] = useState<React.CSSProperties | null>(null)
 
   const flat: SelectOption[] = groups ? groups.flatMap((group) => group.options) : (options ?? [])
   const selected = flat.find((option) => option.value === value)
@@ -77,10 +79,51 @@ export function SelectField({
   useEffect(() => {
     if (!open) return
     const onDown = (event: MouseEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false)
+      const target = event.target as Node
+      if (!wrapRef.current?.contains(target) && !listRef.current?.contains(target)) setOpen(false)
     }
     window.addEventListener('mousedown', onDown)
     return () => window.removeEventListener('mousedown', onDown)
+  }, [open])
+
+  // The list is drawn in a portal on top of the page, not inside the trigger's
+  // box: inside a dialog's scrolling body it was clipped and made the body grow
+  // a second scrollbar. Placed against the window, below the trigger, or above
+  // it when there is little room below and more above. Follows the trigger while anything scrolls.
+  useLayoutEffect(() => {
+    if (!open) {
+      setPlace(null)
+      return
+    }
+    const GAP = 6
+    const EDGE = 8
+    const MAX = 360
+    const position = () => {
+      const trigger = wrapRef.current?.getBoundingClientRect()
+      if (!trigger) return
+      const below = window.innerHeight - trigger.bottom - GAP - EDGE
+      const above = trigger.top - GAP - EDGE
+      const want = Math.min(listRef.current?.scrollHeight ?? MAX, MAX)
+      const up = below < Math.min(want, 200) && above > below
+      const room = Math.max(Math.min(MAX, up ? above : below), 120)
+      setPlace({
+        position: 'fixed',
+        left: Math.max(EDGE, Math.min(trigger.left, window.innerWidth - trigger.width - EDGE)),
+        minWidth: trigger.width,
+        maxHeight: room,
+        right: 'auto',
+        ...(up
+          ? { top: 'auto', bottom: window.innerHeight - trigger.top + GAP }
+          : { top: trigger.bottom + GAP, bottom: 'auto' }),
+      })
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
   }, [open])
 
   // Opening focuses the current value so Up/Down continues from there.
@@ -92,9 +135,7 @@ export function SelectField({
 
   useEffect(() => {
     if (!open || active < 0) return
-    listRef.current
-      ?.querySelector(`[data-index="${active}"]`)
-      ?.scrollIntoView({ block: 'nearest' })
+    listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [open, active])
 
   const commit = (index: number) => {
@@ -195,38 +236,46 @@ export function SelectField({
         </span>
         <Icon name="expand_more" className="sel-caret" />
       </button>
-      {open && (
-        <div className="menu-pop left sel-pop" id={listId} role="listbox" ref={listRef}>
-          {(groups ?? [{ label: '', options: options ?? [] }]).map((group, groupIndex) => (
-            <div key={group.label || groupIndex}>
-              {group.label && <div className="mp-label">{group.label}</div>}
-              {group.options.map((option) => {
-                cursor++
-                const index = cursor
-                return (
-                  <button
-                    type="button"
-                    key={option.value}
-                    data-index={index}
-                    role="option"
-                    aria-selected={option.value === value}
-                    disabled={option.disabled}
-                    className={
-                      'mp-item' +
-                      (option.value === value ? ' on' : '') +
-                      (index === active ? ' active' : '')
-                    }
-                    onMouseEnter={() => setActive(index)}
-                    onClick={() => commit(index)}
-                  >
-                    {option.label}
-                  </button>
-                )
-              })}
-            </div>
-          ))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            className="menu-pop left sel-pop"
+            id={listId}
+            role="listbox"
+            ref={listRef}
+            style={place ?? { position: 'fixed', visibility: 'hidden' }}
+          >
+            {(groups ?? [{ label: '', options: options ?? [] }]).map((group, groupIndex) => (
+              <div key={group.label || groupIndex}>
+                {group.label && <div className="mp-label">{group.label}</div>}
+                {group.options.map((option) => {
+                  cursor++
+                  const index = cursor
+                  return (
+                    <button
+                      type="button"
+                      key={option.value}
+                      data-index={index}
+                      role="option"
+                      aria-selected={option.value === value}
+                      disabled={option.disabled}
+                      className={
+                        'mp-item' +
+                        (option.value === value ? ' on' : '') +
+                        (index === active ? ' active' : '')
+                      }
+                      onMouseEnter={() => setActive(index)}
+                      onClick={() => commit(index)}
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
