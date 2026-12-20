@@ -445,7 +445,7 @@ export function UpcomingPage() {
             Open a series and use <b>Follow series</b> to track every future book, or{' '}
             <b>Notify me</b> on a book that isn't out yet.
           </p>
-          <button className="btn btn-primary" onClick={() => navigate('/library?tab=series')}>
+          <button className="btn btn-primary" onClick={() => navigate('/library/series')}>
             <Icon name="menu_book" /> Browse series
           </button>
         </div>

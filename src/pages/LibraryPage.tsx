@@ -1,4 +1,4 @@
-import { useState, useMemo, type CSSProperties } from 'react'
+import { useEffect, useState, useMemo, type CSSProperties } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -44,6 +44,8 @@ import {
 import { applyLibraryFilter, type LibrarySort } from '@/lib/libraryFilters'
 
 type Tab = 'books' | 'series' | 'authors' | 'narrators'
+const isTab = (v: string | null | undefined): v is Tab =>
+  v === 'books' || v === 'series' || v === 'authors' || v === 'narrators'
 type View = 'grid' | 'list'
 
 const VIEW_KEY = 'hearthshelf:libraryView'
@@ -75,7 +77,11 @@ function initialsOf(name: string): string {
 }
 
 export function LibraryPage() {
-  const { libraryId } = useParams()
+  // /library/series and /library/<libraryId>/series: a tab name in the first
+  // slot is the tab, not a library (library ids are UUIDs).
+  const { libraryId: firstSegment, tab: secondSegment } = useParams()
+  const libraryId = isTab(firstSegment) ? undefined : firstSegment
+  const tabSegment = isTab(firstSegment) ? firstSegment : secondSegment
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const narratorFilter = params.get('narrator')
@@ -88,12 +94,31 @@ export function LibraryPage() {
   const setFill = (v: boolean) => useSettingsStore.getState().set('libraryFill', v)
   const isMobile = useIsMobile()
 
-  const tabParam = params.get('tab')
-  const [tab, setTab] = useState<Tab>(() =>
-    tabParam === 'series' || tabParam === 'authors' || tabParam === 'narrators'
-      ? tabParam
-      : 'books',
-  )
+  const tab: Tab = isTab(tabSegment) ? tabSegment : 'books'
+  // The tab is part of the address (/library/series), not page state, so Back
+  // from a series or author returns to the tab it was opened from.
+  const tabBase = libraryId ? `/library/${libraryId}` : '/library'
+  const tabPath = (id: Tab) => (id === 'books' ? tabBase : `${tabBase}/${id}`)
+  const setTab = (id: Tab, opts?: { replace?: boolean }) => {
+    const search = params.toString()
+    navigate({ pathname: tabPath(id), search: search ? `?${search}` : '' }, opts)
+  }
+  // Older links carried the tab as ?tab=series; move it into the path.
+  const legacyTab = params.get('tab')
+  useEffect(() => {
+    if (!legacyTab) return
+    const rest = new URLSearchParams(params)
+    rest.delete('tab')
+    const search = rest.toString()
+    navigate(
+      {
+        pathname: tabPath(isTab(legacyTab) ? legacyTab : 'books'),
+        search: search ? `?${search}` : '',
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [legacyTab])
   const [mSearch, setMSearch] = useState('')
   const [prog, setProg] = useState<ProgFilter>('all')
   // Unified "group|value" filter (genre/author/narrator/series/decade/...),
