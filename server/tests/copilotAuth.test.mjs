@@ -1,3 +1,4 @@
+import { access } from 'node:fs/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -45,16 +46,21 @@ test('recognizes the headless CLI storage confirmation', () => {
 })
 
 test('allocates a pseudo-terminal for headless Linux login', () => {
-  const spawn = copilotLoginSpawn('/app/server/copilot cli/index.js', 'linux')
+  const spawn = copilotLoginSpawn('/app/server/copilot cli/copilot', 'linux')
   assert.equal(spawn.command, 'script')
   assert.deepEqual(spawn.args.slice(0, 4), ['-q', '-e', '-f', '-c'])
-  assert.equal(
-    spawn.args[4],
-    `'${process.execPath.replace(/'/g, `'"'"'`)}' '/app/server/copilot cli/index.js' 'login' '--device-code'`,
-  )
+  assert.equal(spawn.args[4], `'/app/server/copilot cli/copilot' 'login' '--device-code'`)
   assert.equal(spawn.args[5], '/dev/null')
 })
 
-test('resolves the Copilot CLI bundled by the official SDK', () => {
-  assert.match(resolveCopilotCliPath(), /@github[\\/]copilot-[^\\/]+[\\/]index\.js$/)
+test('runs the native CLI directly off Linux', () => {
+  const spawn = copilotLoginSpawn('C:\\copilot\\copilot.exe', 'win32')
+  assert.equal(spawn.command, 'C:\\copilot\\copilot.exe')
+  assert.deepEqual(spawn.args, ['login', '--device-code'])
+})
+
+test('resolves the native Copilot CLI for this platform', async () => {
+  const cliPath = resolveCopilotCliPath()
+  assert.match(cliPath, /@github[\\/]copilot-[a-z0-9]+-[a-z0-9]+[\\/]copilot(\.exe)?$/)
+  await access(cliPath)
 })

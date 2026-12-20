@@ -39,18 +39,22 @@ async function count(client, table = 'playbackSessions') {
 const WRITER = `
   import { DatabaseSync } from 'node:sqlite'
   const db = new DatabaseSync(process.argv[1])
-  db.exec('PRAGMA busy_timeout = 1000')
-  let ok = 0, failed = 0
+  // Stricter than stock ABS ("a few seconds") and the AIO image (15s), with
+  // headroom for a loaded test machine where one file copy can pass 1s.
+  db.exec('PRAGMA busy_timeout = 3000')
+  let ok = 0, failed = 0, maxWaitMs = 0
   const until = Date.now() + Number(process.argv[2])
   while (Date.now() < until) {
+    const started = Date.now()
     try {
       db.prepare("INSERT INTO playbackSessions (userId, mediaItemId, mediaItemType, updatedAt) VALUES ('w', 'm', 'book', ?)").run(new Date().toISOString())
       ok++
     } catch { failed++ }
+    maxWaitMs = Math.max(maxWaitMs, Date.now() - started)
     await new Promise((r) => setTimeout(r, 5))
   }
   db.close()
-  console.log(JSON.stringify({ ok, failed }))
+  console.log(JSON.stringify({ ok, failed, maxWaitMs }))
 `
 
 function runWriter(file, ms) {
@@ -106,7 +110,7 @@ test('never makes a concurrent writer fail, and catches up with its writes', asy
     const result = await writer
     stop = true
     const refreshes = await reader
-    assert.equal(result.failed, 0)
+    assert.equal(result.failed, 0, `a write failed; longest wait ${result.maxWaitMs}ms`)
     assert.ok(result.ok > 50, `writer made ${result.ok} writes`)
     assert.ok(refreshes > 1)
 

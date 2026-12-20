@@ -1,8 +1,9 @@
 // Supported GitHub Copilot sign-in for QuestGiver.
 //
-// The Copilot SDK bundles the official Copilot CLI. Its `login --device-code`
-// command owns GitHub's OAuth flow and persists the credential without exposing
-// it to HearthShelf. We keep that CLI state inside QG_DATA_DIR so the SDK and
+// The official Copilot CLI (`@github/copilot`, a direct dependency: the SDK
+// itself no longer ships it) owns GitHub's OAuth flow through
+// `login --device-code` and persists the credential without exposing it to
+// HearthShelf. We keep that CLI state inside QG_DATA_DIR so the SDK and
 // login process share one isolated account instead of inheriting a developer's
 // personal ~/.copilot directory.
 
@@ -53,9 +54,9 @@ function shellQuote(value) {
 // command through util-linux `script`, which allocates a pseudo-terminal. `-e`
 // preserves the Copilot process's exit code and `-f` streams prompts immediately.
 export function copilotLoginSpawn(cliPath, platform = process.platform) {
-  const cliArgs = [cliPath, 'login', '--device-code']
-  if (platform !== 'linux') return { command: process.execPath, args: cliArgs }
-  const command = [process.execPath, ...cliArgs].map(shellQuote).join(' ')
+  const cliArgs = ['login', '--device-code']
+  if (platform !== 'linux') return { command: cliPath, args: cliArgs }
+  const command = [cliPath, ...cliArgs].map(shellQuote).join(' ')
   return {
     command: 'script',
     args: ['-q', '-e', '-f', '-c', command, '/dev/null'],
@@ -65,14 +66,14 @@ export function copilotLoginSpawn(cliPath, platform = process.platform) {
 export function resolveCopilotCliPath() {
   for (const packageName of platformPackageNames()) {
     try {
-      const sdkPath = fileURLToPath(import.meta.resolve(`${packageName}/sdk`))
-      return path.join(path.dirname(path.dirname(sdkPath)), 'index.js')
+      // Each platform package's main export is the native `copilot` binary.
+      return fileURLToPath(import.meta.resolve(packageName))
     } catch {
       // Only the native package for this host is installed; try the next Linux
       // libc variant before reporting that the optional dependency is missing.
     }
   }
-  throw new Error('The bundled GitHub Copilot CLI is not available for this platform')
+  throw new Error('The GitHub Copilot CLI is not installed for this platform')
 }
 
 export function parseCopilotLoginOutput(value) {

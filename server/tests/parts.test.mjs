@@ -299,8 +299,10 @@ test('concurrent requests share one ffmpeg run, and the result is atomic', async
   const a = pc.getPart(job(0))
   const b = pc.getPart(job(0))
   const c = pc.getPart(job(0))
-  await tick()
-  await tick()
+  // Starting a run touches the disk first, so wait for it rather than counting
+  // event-loop turns, then give the other two callers time to start a second.
+  await waitFor(() => f.runs.length > 0, 'the ffmpeg run to start')
+  await new Promise((r) => setTimeout(r, 20))
   assert.equal(f.runs.length, 1)
   // Nothing at the final path while ffmpeg is still writing.
   assert.equal(fsSync.existsSync(pc.partPath('li_1', 'k1', 0)), false)

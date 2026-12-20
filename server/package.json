@@ -12,6 +12,7 @@
     "recover-admins": "node scripts/recover-admins.js"
   },
   "dependencies": {
+    "@github/copilot": "1.0.129",
     "@github/copilot-sdk": "1.0.34",
     "@hearthshelf/core": "file:../packages/core",
     "@libsql/client": "^0.18.0",
