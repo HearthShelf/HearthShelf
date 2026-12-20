@@ -111,9 +111,17 @@ export function buildYears(
         weekday: recap.favouriteWeekday,
         peak: recap.biggestDay,
         author,
-        authorTitles: author && author.count > 10
-          ? [...new Set(books.filter(b=>b.author === author.name).map(b=>b.title.trim()).filter(Boolean))].slice(0, 24)
-          : [],
+        authorTitles:
+          author && author.count > 10
+            ? [
+                ...new Set(
+                  books
+                    .filter((b) => b.author.trim() === author.name.trim())
+                    .map((b) => b.title.trim())
+                    .filter(Boolean),
+                ),
+              ].slice(0, 24)
+            : [],
         narrator,
         feature,
         rating,

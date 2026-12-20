@@ -632,7 +632,8 @@ function authorArt(row, line, text) {
   const titles = [...(row.authorTitles || [])]
   let seed = row.year + total
   const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-  const stacks = [Math.min(9, Math.ceil(total / 2) + 1), Math.min(8, Math.floor(total / 2) - 1)]
+  const left = Math.min(9, Math.ceil(total / 2) + 1)
+  const stacks = [left, Math.min(8, total - left)]
   const canvas = document.createElement('canvas').getContext('2d')
   canvas.font = 'bold 17px Georgia, serif'
   const label = (title, width) => {
@@ -658,7 +659,7 @@ function authorArt(row, line, text) {
         '<rect width="' + width + '" height="' + height + '" rx="5" fill="' + color + '" stroke="' + gilt + '" stroke-width="1.6"/>' +
         line('M4 4H' + (width - 4), 2, '#ffffff36') +
         line('M4 ' + (height - 4) + 'H' + (width - 4), 4, '#160d203d')
-      for (const edge of [11,16,width-16,width-11])
+      for (const edge of [11, 16, width - 16, width - 11])
         art += line('M' + edge + ' 2V' + (height - 2), 1.5, gilt)
       if (name) {
         art += '<g font-weight="bold">' + text(width / 2, height / 2 + 6, escapeText(label(name, width - 43)), 17) + '</g>'
@@ -695,9 +696,9 @@ function weekdayArt(row, line, text) {
         'q0 -' + r + ' ' + r + ' -' + r + 'h' + (32 - 2 * r) + 'q' + r + ' 0 ' + r + ' ' + r + 'V' + base + 'Z"/>'
     }
     const remainder = minutes >= 60 && minutes % 60
-    graph += text(x, y - (remainder ? 29 : 10), value, 19, ink)
+    graph += text(x, y - (remainder ? 29 : 10), value, value.length > 4 ? 16 : 19, ink)
     if (remainder) graph += text(x, y - 10, remainder + 'm', 16, ink)
-    graph += text(x, 448, ['Mo','Tu','We','Th','Fr','Sa','Su'][day], 22, ink) + '</g>'
+    graph += text(x, 448, ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'][day], 22, ink) + '</g>'
   })
   return graph
 }
