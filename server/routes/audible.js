@@ -90,6 +90,10 @@ function mapProduct(product) {
     author,
     authorAsin,
     narrator,
+    // Lowercase language name ("english", "german"): a series' translations are
+    // children of the same series, and clients drop the ones not in the
+    // series' language (@hearthshelf/core realRosterBooks).
+    language: product.language ? String(product.language).toLowerCase() : undefined,
     description,
     coverArtUrl,
     durationMinutes: product.runtime_length_min ?? undefined,

@@ -27,7 +27,12 @@ export interface SeriesDebugRosterBook {
   isPlaceholder: boolean
   editionScore: number
   kept: boolean
-  droppedBy: 'phantom-placeholder' | 'unsequenced-placeholder' | 'duplicate-edition' | null
+  droppedBy:
+    | 'phantom-placeholder'
+    | 'unsequenced-placeholder'
+    | 'duplicate-edition'
+    | 'other-language'
+    | null
   /** ASIN of the entry that superseded this one. */
   droppedFor: string | null
 }

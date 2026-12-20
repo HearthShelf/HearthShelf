@@ -20,6 +20,7 @@
 import { resolveSeriesAsin, fetchSeriesBooks } from '../routes/audible.js'
 import { normalizeTitle, seqKey, stampOwned } from './seriesOwned.js'
 import { getAllSeries, getOwnedSeriesBooks } from './absdb.js'
+import { seriesLanguage } from '@hearthshelf/core/lib/series'
 import { getSeriesRosterById } from './seriesRosterStore.js'
 
 // Audible's placeholder date for an announced-but-unscheduled product. Mirrors
@@ -46,7 +47,11 @@ function editionScore(b) {
 //
 // Returns one row per RAW entry so the UI can show the full Audible children
 // list and mark what was dropped, rather than only the survivors.
-function filterTrace(rawBooks, seriesName) {
+function filterTrace(rawBooks, seriesName, language = null) {
+  // Pass 0: translations. Mirror of core realRosterBooks' language filter.
+  const otherLanguage = new Set(
+    language ? rawBooks.filter((b) => b.language && b.language.toLowerCase() !== language) : [],
+  )
   // Pass 1: phantom placeholders. A sequenced stub goes when a real product
   // occupies its slot; an unsequenced stub always goes (nothing can ever place
   // it, so it would count as a permanently missing book).
@@ -67,7 +72,9 @@ function filterTrace(rawBooks, seriesName) {
 
   // Pass 2: duplicate editions, among what survived pass 1. Same sequence AND
   // same normalized title == the same book re-issued; the richer entry wins.
-  const survivors = rawBooks.filter((b) => !phantom.has(b) && !unsequenced.has(b))
+  const survivors = rawBooks.filter(
+    (b) => !phantom.has(b) && !unsequenced.has(b) && !otherLanguage.has(b),
+  )
   const best = new Map()
   for (const b of survivors) {
     const slot = seqKey(b.sequence)
@@ -92,12 +99,19 @@ function filterTrace(rawBooks, seriesName) {
       releaseDate: b.releaseDate ?? b.publicationDatetime ?? null,
       durationMinutes: b.durationMinutes ?? null,
       narrator: b.narrator ?? null,
+      language: b.language ?? null,
       hasCover: Boolean(b.coverArtUrl),
       isPlaceholder: isPlaceholder(b),
       editionScore: editionScore(b),
       kept: true,
       droppedBy: null,
       droppedFor: null,
+    }
+    if (otherLanguage.has(b)) {
+      row.kept = false
+      row.droppedBy = 'other-language'
+      row.droppedFor = language
+      return row
     }
     if (unsequenced.has(b)) {
       row.kept = false
@@ -373,10 +387,12 @@ export async function debugSeries(seriesId, region) {
 
   // Stage 2: the raw Audible children, and what filtering did to each one.
   const rawBooks = await fetchSeriesBooks(match.asin, region)
-  const traced = filterTrace(rawBooks, seriesName)
+  const language = seriesLanguage(stampOwned(rawBooks, ownedBooks, seriesName))
+  const traced = filterTrace(rawBooks, seriesName, language)
   const keptRaw = rawBooks.filter((_, i) => traced[i].kept)
   report.roster = {
     seriesAsin: match.asin,
+    language,
     rawCount: rawBooks.length,
     keptCount: keptRaw.length,
     books: traced,

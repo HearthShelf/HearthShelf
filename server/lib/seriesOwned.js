@@ -22,6 +22,13 @@ function squash(title) {
     .trim()
 }
 
+// A genre tagline Audible appends as a subtitle. Mirror of core's isTagline.
+const TAGLINE =
+  /^(an?|the)\s.*\b(adventure|novel|saga|series|epic|story|tale|thriller|romance|fantasy|litrpg|gamelit|progression fantasy|cultivation|harem|collection|omnibus)s?$/
+function isTagline(text) {
+  return TAGLINE.test(squash(text))
+}
+
 // Strip a leading "<series name>:" / "<series name> -" prefix. Mirror of core's
 // stripSeriesPrefix.
 function stripSeriesPrefix(title, series) {
@@ -36,7 +43,10 @@ function stripSeriesPrefix(title, series) {
     candidate.replace(/\s*(book|volume|vol|part|#)?\s*\d+(\.\d+)?$/, '').trim() === wantedSeries
   const parts = String(title ?? '').split(/\s*[:–—-]\s+/)
   for (let i = parts.length - 1; i >= 1; i--) {
-    if (matchesSeries(squash(parts.slice(0, i).join(' ')))) return parts.slice(i).join(': ')
+    if (!matchesSeries(squash(parts.slice(0, i).join(' ')))) continue
+    const rest = parts.slice(i).join(': ')
+    // A genre tagline ("A LitRPG Adventure") is not the book's name.
+    return isTagline(rest) ? '' : rest
   }
   return matchesSeries(squash(title)) ? '' : title
 }
@@ -53,7 +63,7 @@ export function normalizeTitle(title, series) {
   return squash(
     base
       .replace(/:\s.*$/, '')
-      .replace(/[,\-–—]?\s*(book|volume|vol|part|#)\s*\d+(\.\d+)?\s*$/i, ''),
+      .replace(/[,\-–—(]?\s*(book|volume|vol|part|#)\s*\d+(\.\d+)?\)?\s*$/i, ''),
   )
 }
 

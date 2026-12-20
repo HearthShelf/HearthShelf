@@ -195,11 +195,14 @@ function RosterRow({ book, series }: { book: SeriesDebugRosterBook; series: stri
                 ? 'phantom'
                 : book.droppedBy === 'unsequenced-placeholder'
                   ? 'unsequenced stub'
-                  : 'duplicate edition'}
+                  : book.droppedBy === 'other-language'
+                    ? 'translation'
+                    : 'duplicate edition'}
             </Pill>
             {book.droppedFor && (
               <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 3 }}>
-                superseded by <code>{book.droppedFor}</code>
+                {book.droppedBy === 'other-language' ? 'series is in ' : 'superseded by '}
+                <code>{book.droppedFor}</code>
               </div>
             )}
           </>
