@@ -42,11 +42,22 @@ import {
   type ProgFilter,
 } from '@/components/library/LibraryFilters'
 import { applyLibraryFilter, type LibrarySort } from '@/lib/libraryFilters'
+import { useUrlPrefs } from '@/hooks/useUrlPrefs'
 
 type Tab = 'books' | 'series' | 'authors' | 'narrators'
 const isTab = (v: string | null | undefined): v is Tab =>
   v === 'books' || v === 'series' || v === 'authors' || v === 'narrators'
 type View = 'grid' | 'list'
+
+// Address keys for the library's filters and sorts, with their defaults.
+const LIBRARY_PREFS = {
+  filter: 'all',
+  progress: 'all',
+  sort: 'Title',
+  desc: '0',
+  seriesSort: 'Name',
+  peopleSort: 'Books',
+}
 
 const VIEW_KEY = 'hearthshelf:libraryView'
 const SCALE_KEY = 'hearthshelf:libraryScale'
@@ -120,16 +131,26 @@ export function LibraryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [legacyTab])
   const [mSearch, setMSearch] = useState('')
-  const [prog, setProg] = useState<ProgFilter>('all')
-  // Unified "group|value" filter (genre/author/narrator/series/decade/...),
-  // seeded from URL params for deep links into a genre or narrator.
-  const [filter, setFilter] = useState<string>(() => {
-    if (genreParam) return `genres|${genreParam}`
-    if (narratorFilter) return `narrators|${narratorFilter}`
-    return 'all'
-  })
-  const [sort, setSort] = useState<LibrarySort>('Title')
-  const [desc, setDesc] = useState(false)
+  // Filters and sorts live in the address (bookmarkable) and are remembered
+  // in the browser - see useUrlPrefs.
+  const prefs = useUrlPrefs(LIBRARY_PREFS, 'hearthshelf:libraryPrefs')
+  const prog = prefs.get('progress') as ProgFilter
+  const setProg = (v: ProgFilter) => prefs.set('progress', v)
+  // Unified "group|value" filter (genre/author/narrator/series/decade/...).
+  // A deep link's ?genre= / ?narrator= applies until the user picks a filter.
+  const filter =
+    (genreParam && `genres|${genreParam}`) ||
+    (narratorFilter && `narrators|${narratorFilter}`) ||
+    prefs.get('filter')
+  const setFilter = (v: string) => {
+    prefs.set('filter', v)
+    prefs.drop('genre')
+    prefs.drop('narrator')
+  }
+  const sort = prefs.get('sort') as LibrarySort
+  const setSort = (v: LibrarySort) => prefs.set('sort', v)
+  const desc = prefs.get('desc') === '1'
+  const setDesc = (v: boolean) => prefs.set('desc', v ? '1' : '0')
   const [view, setView] = useState<View>(() => {
     const v = localStorage.getItem(VIEW_KEY)
     // Legacy "compact" collapses into the grid view (now driven by the slider).
@@ -141,8 +162,10 @@ export function LibraryPage() {
   })
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [batchEditing, setBatchEditing] = useState(false)
-  const [sSort, setSSort] = useState<'Name' | 'Books'>('Name')
-  const [pSort, setPSort] = useState<'Name' | 'Books'>('Books')
+  const sSort = prefs.get('seriesSort') as 'Name' | 'Books'
+  const setSSort = (v: 'Name' | 'Books') => prefs.set('seriesSort', v)
+  const pSort = prefs.get('peopleSort') as 'Name' | 'Books'
+  const setPSort = (v: 'Name' | 'Books') => prefs.set('peopleSort', v)
 
   // Author/narrator edit modal state
   type EditTarget =
@@ -473,7 +496,7 @@ export function LibraryPage() {
               sort={sort}
               desc={desc}
               setSort={setSort}
-              toggleDesc={() => setDesc((d) => !d)}
+              toggleDesc={() => setDesc(!desc)}
             />
             {(filter !== 'all' || prog !== 'all') && (
               <button
