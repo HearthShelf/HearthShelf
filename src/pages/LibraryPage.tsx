@@ -41,7 +41,7 @@ import {
   LibrarySortMenu,
   type ProgFilter,
 } from '@/components/library/LibraryFilters'
-import { applyLibraryFilter, type LibrarySort } from '@/lib/libraryFilters'
+import { applyLibraryFilter, ebookFormatOf, type LibrarySort } from '@/lib/libraryFilters'
 import { useUrlPrefs } from '@/hooks/useUrlPrefs'
 
 type Tab = 'books' | 'series' | 'authors' | 'narrators'
@@ -747,7 +747,15 @@ export function LibraryPage() {
                         }
                       />
                       <div style={{ minWidth: 0 }}>
-                        <div className="ll-title">{m.title}</div>
+                        <div className="ll-title">
+                          {m.title}
+                          {ebookFormatOf(b) && (
+                            <span className="ll-ebook" title={`${ebookFormatOf(b)} ebook`}>
+                              <Icon name="auto_stories" fill />
+                              {ebookFormatOf(b)}
+                            </span>
+                          )}
+                        </div>
                         <div className="ll-sub">
                           {m.authorName}
                           {m.narratorName && ` · ${m.narratorName}`}
