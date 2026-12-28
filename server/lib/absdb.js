@@ -1615,18 +1615,19 @@ export async function getFinishedUsers(libraryItemId) {
 }
 
 // Who else is on a library item: users partway through it (a started,
-// unfinished progress row that moved within recentMs) plus users who finished
-// it within recentMs (finishedAt, else updatedAt). Drives the player's "also
-// reading" strip, which nudges people on the same book toward a club or a
-// chat. Same user filter as getFinishedUsers. Recency is checked in JS
-// (Date.parse), so the stored date shape does not matter. Ordered: people still
-// reading, furthest along first, then people who finished, most recent first.
+// unfinished progress row that moved within recentMs) plus everyone who has
+// finished it, however long ago - a finish does not go stale the way a paused
+// book does. Drives the player's "also reading" strip, which nudges people on
+// the same book toward a club or a chat. Same user filter as getFinishedUsers.
+// Dates are read in JS (Date.parse), so the stored shape does not matter.
+// Ordered: people still reading, furthest along first, then people who
+// finished, most recent first (no date at all sorts last).
 // Returns [] on any failure.
-export async function getRecentReaders(libraryItemId, recentMs = 45 * 24 * 60 * 60 * 1000) {
+export async function getBookReaders(libraryItemId, recentMs = 45 * 24 * 60 * 60 * 1000) {
   if (!libraryItemId) return []
   const c = await ensureClient()
   if (!c) return []
-  return cached(`recentReaders:${libraryItemId}:${recentMs}`, async () => {
+  return cached(`bookReaders:${libraryItemId}:${recentMs}`, async () => {
     try {
       const res = await c.execute({
         sql: `
@@ -1654,14 +1655,14 @@ export async function getRecentReaders(libraryItemId, recentMs = 45 * 24 * 60 * 
         const updated = parse(row.updatedAt)
         const finishedAt = parse(row.finishedAt)
         const at = isFinished && !Number.isNaN(finishedAt) ? finishedAt : updated
-        if (Number.isNaN(at) || at < cutoff) continue
+        if (!isFinished && (Number.isNaN(at) || at < cutoff)) continue
         const reader = {
           userId: String(row.userId),
           username: String(row.username ?? ''),
           currentTime: row.currentTime == null ? null : Number(row.currentTime),
           duration: row.duration == null ? null : Number(row.duration),
           isFinished,
-          updatedAt: at,
+          updatedAt: Number.isNaN(at) ? 0 : at,
         }
         ;(isFinished ? finished : reading).push(reader)
       }
@@ -2167,7 +2168,9 @@ export function absTimestampMs(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null
   const s = String(v).trim()
   const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*(Z|[+-]\d{2}:?\d{2})?$/.exec(s)
-  const iso = m ? `${m[1]}T${m[2]}${m[3] ? (m[3] === 'Z' ? 'Z' : m[3].replace(/^([+-]\d{2})(\d{2})$/, '$1:$2')) : 'Z'}` : s
+  const iso = m
+    ? `${m[1]}T${m[2]}${m[3] ? (m[3] === 'Z' ? 'Z' : m[3].replace(/^([+-]\d{2})(\d{2})$/, '$1:$2')) : 'Z'}`
+    : s
   const n = Date.parse(iso)
   return Number.isFinite(n) ? n : null
 }

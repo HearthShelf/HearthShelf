@@ -19,7 +19,7 @@ import {
   getFinishedUsers,
   getFinishedUsersBulk,
   getActiveListeners,
-  getRecentReaders,
+  getBookReaders,
   getUserCompareStats,
   getServerAggregateStats,
   getUserCurrentListen,
@@ -93,7 +93,8 @@ export async function handleSocial(req, res, url, ctx) {
   }
 
   // Co-readers: other people partway through this book (progress moved in the
-  // last ~6 weeks), with their position, for the player's "also reading" strip.
+  // last ~6 weeks) and everyone who has finished it, with their position, for
+  // the player's "also reading" strip.
   // Excludes the caller. Privacy: a partway book is part of the reading list, so
   // it follows shareReadBooks (explicit choice, else the admin default), and an
   // explicit shareCurrentlyListening=false also hides the person, since someone
@@ -110,7 +111,7 @@ export async function handleSocial(req, res, url, ctx) {
       return (json(res, 200, { available: true, readers: [] }), true)
     }
     const [rows, live, explicitRead, explicitListening, community] = await Promise.all([
-      getRecentReaders(id),
+      getBookReaders(id),
       getActiveListeners([id], LISTENING_CUTOFF_MS),
       getExplicitSharePrefs(ctx.serverId, 'shareReadBooks'),
       getExplicitSharePrefs(ctx.serverId, 'shareCurrentlyListening'),

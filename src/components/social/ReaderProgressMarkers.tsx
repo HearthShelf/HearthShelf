@@ -1,4 +1,4 @@
-import type { HSReaderProgress } from '@hearthshelf/core'
+import { joinNames, type HSReaderProgress } from '@hearthshelf/core'
 import { Avatar } from '@/components/common/Avatar'
 import { Icon } from '@/components/common/Icon'
 
@@ -20,6 +20,9 @@ export function readerRatio(reader: HSReaderProgress): number {
  * `live` pins one reader (normally you) to the local player's position, since
  * the server snapshot only refreshes periodically and would drift behind the
  * fill while you listen.
+ *
+ * Everyone who finished would sit on the same spot at the end, so one avatar
+ * stands in for all of them and names them in its tooltip.
  */
 export function ReaderProgressMarkers({
   readers,
@@ -35,12 +38,14 @@ export function ReaderProgressMarkers({
   label?: string
 }) {
   if (readers.length === 0) return null
+  const isLive = (reader: ProgressReader) => !!live?.userId && reader.userId === live.userId
+  const done = readers.filter((reader) => reader.isFinished && !isLive(reader))
+  const shown = readers.filter((reader) => !done.includes(reader) || reader === done[0])
   return (
     <div className={className} aria-label={label}>
-      {readers.map((reader) => {
-        const isLive = !!live?.userId && reader.userId === live.userId
-        const ratio = isLive ? live.ratio : readerRatio(reader)
-        const finished = !isLive && !!reader.isFinished
+      {shown.map((reader) => {
+        const ratio = live && isLive(reader) ? live.ratio : readerRatio(reader)
+        const finished = reader === done[0]
         return (
           <span
             key={reader.userId}
@@ -48,7 +53,7 @@ export function ReaderProgressMarkers({
             style={{ left: `${ratio * 100}%` }}
             title={
               finished
-                ? `${reader.username} finished the book`
+                ? `${joinNames(done.map((r) => r.username))} finished the book`
                 : `${reader.username} · ${Math.round(ratio * 100)}%`
             }
           >
