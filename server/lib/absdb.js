@@ -22,6 +22,7 @@ import { createClient } from '@libsql/client'
 import { appLog } from './appLog.js'
 import { createAbsReplica } from './absReplica.js'
 import { DB_DIR } from '../db.js'
+import { countedOnlySql } from './uncountedFinishes.js'
 
 const ABS_DB_PATH = process.env.HS_ABS_DB_PATH || '/config/absdatabase.sqlite'
 
@@ -35,6 +36,15 @@ const replica = createAbsReplica({
 // database, or null when the file isn't mounted (the features then hide).
 function ensureClient() {
   return replica.client()
+}
+
+// Pick up a write just made through ABS's API, so the next read shows it. The
+// first pass may join a copy already under way (taken before the write), so a
+// second one settles it; it is a no-op when nothing changed.
+export async function refreshAbsDb() {
+  await replica.refresh()
+  await replica.refresh()
+  cache.clear()
 }
 
 // Is the ABS database present and queryable?
@@ -330,6 +340,7 @@ export async function getLeaderboard({ window = 'all' } = {}) {
         await probeWindowFormat(c)
       }
 
+      const countedOnly = await countedOnlySql()
       // The user join (with guest/inactive exclusion) is applied to BOTH queries
       // so the merged set only ever contains eligible users.
       const finishedSql = cutoff
@@ -341,7 +352,7 @@ export async function getLeaderboard({ window = 'all' } = {}) {
           AND mp.mediaItemType = 'book'
           AND mp.finishedAt >= ?
           AND u.type != 'guest'
-          AND u.isActive = 1
+          AND u.isActive = 1${countedOnly}
         GROUP BY u.id
       `
         : `
@@ -351,7 +362,7 @@ export async function getLeaderboard({ window = 'all' } = {}) {
         WHERE mp.isFinished = 1
           AND mp.mediaItemType = 'book'
           AND u.type != 'guest'
-          AND u.isActive = 1
+          AND u.isActive = 1${countedOnly}
         GROUP BY u.id
       `
       const listenSql = cutoff
@@ -428,12 +439,13 @@ export async function getFinishedCountForUser(userId, sinceDate = null) {
   if (!c) return 0
   return cached(`finishedForUser:${userId}:${sinceDate ?? ''}`, async () => {
     try {
+      const countedOnly = await countedOnlySql('')
       const sql = sinceDate
         ? `SELECT COUNT(*) AS n FROM mediaProgresses
            WHERE userId = ? AND isFinished = 1 AND mediaItemType = 'book'
-             AND finishedAt >= ?`
+             AND finishedAt >= ?${countedOnly}`
         : `SELECT COUNT(*) AS n FROM mediaProgresses
-           WHERE userId = ? AND isFinished = 1 AND mediaItemType = 'book'`
+           WHERE userId = ? AND isFinished = 1 AND mediaItemType = 'book'${countedOnly}`
       const res = await c.execute({
         sql,
         args: sinceDate ? [userId, sinceDate] : [userId],
@@ -466,7 +478,7 @@ export async function getFinishedExtremesForUser(userId) {
                 JOIN books b ON b.id = mp.mediaItemId
                 LEFT JOIN libraryItems li ON li.mediaId = b.id
                WHERE mp.userId = ? AND mp.isFinished = 1
-                 AND mp.mediaItemType = 'book' AND b.duration > 0
+                 AND mp.mediaItemType = 'book' AND b.duration > 0${await countedOnlySql()}
                ORDER BY b.duration`,
         args: [userId],
       })
@@ -499,7 +511,7 @@ export async function getTopFinishedAuthorForUser(userId) {
                 JOIN books b ON b.id = mp.mediaItemId
                 JOIN bookAuthors ba ON ba.bookId = b.id
                 JOIN authors a ON a.id = ba.authorId
-               WHERE mp.userId = ? AND mp.isFinished = 1 AND mp.mediaItemType = 'book'
+               WHERE mp.userId = ? AND mp.isFinished = 1 AND mp.mediaItemType = 'book'${await countedOnlySql()}
                GROUP BY a.name
                ORDER BY n DESC
                LIMIT 1`,
@@ -568,7 +580,7 @@ export async function getTopFinishedNarratorForUser(userId) {
         sql: `SELECT b.narrators AS narrators
                 FROM mediaProgresses mp
                 JOIN books b ON b.id = mp.mediaItemId
-               WHERE mp.userId = ? AND mp.isFinished = 1 AND mp.mediaItemType = 'book'`,
+               WHERE mp.userId = ? AND mp.isFinished = 1 AND mp.mediaItemType = 'book'${await countedOnlySql()}`,
         args: [userId],
       })
       const counts = new Map()
@@ -631,7 +643,7 @@ export async function getYearsInReviewForUser(userId, allowedMediaIds = null) {
           FROM mediaProgresses mp
           JOIN books b ON b.id = mp.mediaItemId
           WHERE mp.userId = ? AND mp.isFinished = 1 AND mp.mediaItemType = 'book'
-            AND mp.finishedAt IS NOT NULL
+            AND mp.finishedAt IS NOT NULL${await countedOnlySql()}
         `,
         args: [userId],
       })
@@ -949,7 +961,7 @@ export async function getDailyFinished(sinceDate) {
           AND mp.finishedAt IS NOT NULL
           AND substr(mp.finishedAt, 1, 10) >= ?
           AND u.type != 'guest'
-          AND u.isActive = 1
+          AND u.isActive = 1${await countedOnlySql()}
         GROUP BY mp.userId, substr(mp.finishedAt, 1, 10)
       `,
       args: [String(sinceDate)],
@@ -1021,10 +1033,11 @@ export async function getUserCompareStats(userId, yearStart = null) {
   if (!c) return null
   return cached(`compareUser:${userId}:${yearStart ?? ''}`, async () => {
     try {
+      const countedOnly = await countedOnlySql('')
       const [finishedRes, listenRes, yearRes] = await Promise.all([
         c.execute({
           sql: `SELECT COUNT(*) AS n FROM mediaProgresses
-                WHERE userId = ? AND isFinished = 1 AND mediaItemType = 'book'`,
+                WHERE userId = ? AND isFinished = 1 AND mediaItemType = 'book'${countedOnly}`,
           args: [userId],
         }),
         c.execute({
@@ -1039,7 +1052,7 @@ export async function getUserCompareStats(userId, yearStart = null) {
           ? c.execute({
               sql: `SELECT COUNT(*) AS n FROM mediaProgresses
                     WHERE userId = ? AND isFinished = 1 AND mediaItemType = 'book'
-                      AND finishedAt >= ?`,
+                      AND finishedAt >= ?${countedOnly}`,
               args: [userId, yearStart],
             })
           : Promise.resolve({ rows: [{ n: null }] }),
@@ -1325,6 +1338,62 @@ async function getItemAuthorName(c, libraryItemId) {
   }
 }
 
+// Every finish ABS holds for one user, for the finished-books list
+// (lib/finishedLog.js): the same rows getFinishedCountForUser counts, before
+// the ones they set aside are taken out. A book that has left the library keeps
+// its progress row and still counts, so it is listed with no libraryItemId.
+// Not cached: it is read back right after a correction.
+export async function getFinishedRowsForUser(userId) {
+  if (!userId) return []
+  const c = await ensureClient()
+  if (!c) return []
+  const res = await c.execute({
+    sql: `
+      SELECT mp.id AS progressId, mp.mediaItemId AS mediaItemId, mp.finishedAt AS finishedAt,
+             b.title AS title, COALESCE(b.duration, mp.duration) AS dur,
+             (SELECT li.id FROM libraryItems li
+               WHERE li.mediaId = mp.mediaItemId AND li.mediaType = 'book' LIMIT 1) AS libraryItemId,
+             (SELECT a.name FROM authors a
+                JOIN bookAuthors ba ON ba.authorId = a.id
+               WHERE ba.bookId = mp.mediaItemId LIMIT 1) AS author,
+             (SELECT bs.sequence FROM bookSeries bs
+               WHERE bs.bookId = mp.mediaItemId LIMIT 1) AS sequence
+        FROM mediaProgresses mp
+        LEFT JOIN books b ON b.id = mp.mediaItemId
+       WHERE mp.userId = ? AND mp.isFinished = 1 AND mp.mediaItemType = 'book'`,
+    args: [userId],
+  })
+  return res.rows.map((r) => {
+    const raw = r.finishedAt == null ? '' : String(r.finishedAt)
+    const ms = Date.parse(raw)
+    return {
+      mediaItemId: String(r.mediaItemId),
+      progressId: String(r.progressId),
+      libraryItemId: r.libraryItemId == null ? '' : String(r.libraryItemId),
+      title: r.title ? String(r.title) : 'A book no longer in your library',
+      author: r.author == null ? '' : String(r.author),
+      durationSec: Number(r.dur) || 0,
+      sequence: r.sequence == null || r.sequence === '' ? null : String(r.sequence),
+      lastFinishedAt: Number.isNaN(ms) ? null : ms,
+      // Read off the stored text, like the "this year" count, so the two agree.
+      year: /^\d{4}/.test(raw) ? Number(raw.slice(0, 4)) : null,
+    }
+  })
+}
+
+// How many counted finishes a user has on one 'YYYY-MM-DD' day.
+export async function getFinishedCountOnDay(userId, day) {
+  const c = await ensureClient()
+  if (!c) return 0
+  const res = await c.execute({
+    sql: `SELECT COUNT(*) AS n FROM mediaProgresses
+           WHERE userId = ? AND isFinished = 1 AND mediaItemType = 'book'
+             AND substr(finishedAt, 1, 10) = ?${await countedOnlySql('')}`,
+    args: [userId, day],
+  })
+  return Number(res.rows[0]?.n) || 0
+}
+
 // Every book a user has finished, newest finish first, resolved to library
 // items so the profile can render covers and link through. Identity-neutral -
 // the ROUTE gates this behind shareReadBooks. Capped so a heavy reader can't
@@ -1344,7 +1413,7 @@ export async function getUserFinishedBooks(userId, limit = PROFILE_FINISHED_CAP)
           JOIN libraryItems li
             ON li.mediaId = mp.mediaItemId AND li.mediaType = 'book'
           JOIN books b ON b.id = li.mediaId
-          WHERE mp.userId = ? AND mp.isFinished = 1 AND mp.mediaItemType = 'book'
+          WHERE mp.userId = ? AND mp.isFinished = 1 AND mp.mediaItemType = 'book'${await countedOnlySql()}
           ORDER BY mp.finishedAt DESC
           LIMIT ?
         `,
@@ -1377,6 +1446,7 @@ export async function getServerAggregateStats(yearStart = null) {
   if (!c) return null
   return cached(`compareServerAgg:${yearStart ?? ''}`, async () => {
     try {
+      const countedOnly = await countedOnlySql()
       const [finishedRes, listenRes, yearRes] = await Promise.all([
         // Per-user finished counts, eligible users only.
         c.execute(`
@@ -1384,7 +1454,7 @@ export async function getServerAggregateStats(yearStart = null) {
           FROM mediaProgresses mp
           JOIN users u ON u.id = mp.userId
           WHERE mp.isFinished = 1 AND mp.mediaItemType = 'book'
-            AND u.type != 'guest' AND u.isActive = 1
+            AND u.type != 'guest' AND u.isActive = 1${countedOnly}
           GROUP BY mp.userId
         `),
         // Per-user seconds + active days.
@@ -1405,7 +1475,7 @@ export async function getServerAggregateStats(yearStart = null) {
                 JOIN users u ON u.id = mp.userId
                 WHERE mp.isFinished = 1 AND mp.mediaItemType = 'book'
                   AND mp.finishedAt >= ?
-                  AND u.type != 'guest' AND u.isActive = 1
+                  AND u.type != 'guest' AND u.isActive = 1${countedOnly}
                 GROUP BY mp.userId`,
               args: [yearStart],
             })

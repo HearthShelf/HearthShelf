@@ -34,6 +34,22 @@ export async function upsertDaily({ userId, date, secondsListened, sessions, boo
   })
 }
 
+// Correct one day's finished-book count, leaving its listening alone. For a
+// finish that was moved, removed or set aside: the nightly job only re-reads the
+// last week, so an older day would keep the wrong number.
+export async function setDailyFinished({ userId, date, booksFinished }) {
+  const serverId = await getServerId()
+  await db.execute({
+    sql: `
+      INSERT INTO stats_daily
+        (server_id, user_id, date, seconds_listened, sessions, books_finished, snapshot_at)
+      VALUES (?, ?, ?, 0, 0, ?, ?)
+      ON CONFLICT (server_id, user_id, date) DO UPDATE SET books_finished = excluded.books_finished
+    `,
+    args: [serverId, String(userId), String(date), booksFinished, Date.now()],
+  })
+}
+
 // The caller's daily history, oldest first, optionally only on/after sinceDate
 // ('YYYY-MM-DD'). Returns the HSStatsHistoryDay[] shape (@hearthshelf/core).
 // [] on any failure.

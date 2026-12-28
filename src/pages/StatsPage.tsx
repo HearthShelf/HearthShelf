@@ -2,7 +2,8 @@ import { YearReview } from '@/yearReview/YearReview'
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { finishedFromProgress, type LeaderboardWindow } from '@hearthshelf/core'
+import { finishedFromProgress, withoutUncounted, type LeaderboardWindow } from '@hearthshelf/core'
+import { getCompletions } from '@/api/completions'
 import { getListeningStats, getMe, meKeys } from '@/api/me'
 import { RecapShareButton } from '@/components/stats/RecapShare'
 import { useAuthStore } from '@/store/authStore'
@@ -36,7 +37,18 @@ export function StatsPage() {
 
   // Finish dates for the share card's "books finished" count.
   const { data: me } = useQuery({ queryKey: meKeys.me, queryFn: getMe, staleTime: 60 * 1000 })
-  const finished = useMemo(() => finishedFromProgress(me?.mediaProgress), [me])
+  // One small read answers both "how many finished" and which ones to leave out.
+  const { data: aside } = useQuery({
+    queryKey: ['completions', 'uncounted'],
+    queryFn: () => getCompletions({ view: 'uncounted', limit: 100 }),
+    staleTime: 60 * 1000,
+  })
+  const thisYear = new Date().getFullYear()
+  const finished = useMemo(
+    () =>
+      finishedFromProgress(withoutUncounted(me?.mediaProgress, aside?.counts ? aside.rows : [])),
+    [me, aside],
+  )
   const loadCover = useCallback(async (itemId: string) => {
     const token = useAuthStore.getState().token
     const res = await fetch(`/abs-api/api/items/${itemId}/cover?width=400`, {
@@ -165,6 +177,30 @@ export function StatsPage() {
           <div className="t-num">{bookCount}</div>
           <div className="t-cap">Books listened</div>
         </div>
+        {aside?.available && aside.counts && (
+          <>
+            <Link className="tile tile-link" to="/finished">
+              <div className="t-ico">
+                <Icon name="check_circle" />
+              </div>
+              <div className="t-num">{aside.counts.counted}</div>
+              <div className="t-cap">
+                Books finished <Icon name="chevron_right" />
+              </div>
+            </Link>
+            <Link className="tile tile-link" to={`/finished?year=${thisYear}`}>
+              <div className="t-ico">
+                <Icon name="event" />
+              </div>
+              <div className="t-num">
+                {aside.years?.find((y) => y.year === thisYear)?.count ?? 0}
+              </div>
+              <div className="t-cap">
+                Finished this year <Icon name="chevron_right" />
+              </div>
+            </Link>
+          </>
+        )}
         <div className="tile">
           <div className="t-ico">
             <Icon name="calendar_today" />

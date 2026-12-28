@@ -2129,6 +2129,51 @@
   opacity: 1;
   justify-self: center;
 }
+.fin-bar {
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.fin-bar .pill .ms {
+  font-size: 16px;
+}
+.fin-sort-label {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.fin-note {
+  max-width: 62ch;
+  margin: 4px 0 12px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+/* The fix menu opens over the rows below it. */
+.fin-menu .menu-pop {
+  min-width: 250px;
+}
+.fin-date {
+  width: 100%;
+  max-width: 220px;
+  text-align: left;
+}
+.tile-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  transition: background 0.15s;
+}
+.tile-link:hover {
+  background: var(--c-highest);
+}
+.tile-link .t-cap {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tile-link .t-cap .ms {
+  font-size: 16px;
+}
+
 .series-list-head {
   display: flex;
   align-items: center;

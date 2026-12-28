@@ -1,34 +1,59 @@
 /**
- * The caller's finished-books log. Hits GET /hs/completions on the HearthShelf
- * backend (ABS-bearer like the other /hs calls).
+ * The caller's finished books, from the HearthShelf backend
+ * (/hs/completions).
  *
- * This is HearthShelf's own durable record, not derivable from ABS: ABS keeps a
- * single finishedAt per (user, book) that is overwritten on a re-finish, so it
- * can answer neither "when" reliably nor "how many times" at all.
+ * The same books the Stats numbers count, plus HearthShelf's own re-read
+ * counter. ABS keeps a single finishedAt per (user, book) that a re-finish
+ * overwrites, so it cannot say how many times.
  */
 import { useAuthStore } from '@/store/authStore'
-import type { HSCompletion, HSCompletionsResponse } from '@hearthshelf/core'
+import {
+  completionsQuery,
+  finishFixBody,
+  type CompletionsQuery,
+  type FinishFixId,
+  type HSCompletion,
+  type HSCompletionsResponse,
+} from '@hearthshelf/core'
 
-export type Completion = HSCompletion
-export type CompletionsPage = HSCompletionsResponse
+const PAGE_SIZE = 50
 
-export const completionKeys = {
-  list: ['completions', 'list'] as const,
-}
-
-export const COMPLETIONS_PAGE_SIZE = 25
-
-export async function getCompletions(
-  limit = COMPLETIONS_PAGE_SIZE,
-  offset = 0,
-): Promise<CompletionsPage> {
+async function request(query: string, init?: RequestInit): Promise<Response> {
   const token = useAuthStore.getState().token
-  const res = await fetch(`/hs/completions?limit=${limit}&offset=${offset}`, {
+  const res = await fetch(`/hs/completions${query}`, {
+    ...init,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   })
   if (!res.ok) throw new Error(`Completions ${res.status}`)
-  return res.json() as Promise<CompletionsPage>
+  return res
+}
+
+export async function getCompletions(query: CompletionsQuery = {}): Promise<HSCompletionsResponse> {
+  const res = await request(completionsQuery({ limit: PAGE_SIZE, ...query }))
+  return res.json() as Promise<HSCompletionsResponse>
+}
+
+/** Finishes left out of the numbers, for totals worked out in the browser.
+ *  Empty when the server cannot say. */
+export async function getUncounted(): Promise<HSCompletion[]> {
+  try {
+    const res = await getCompletions({ view: 'uncounted', limit: 100 })
+    return res.counts ? res.rows : []
+  } catch {
+    return []
+  }
+}
+
+export async function fixCompletion(
+  row: HSCompletion,
+  fix: FinishFixId,
+  finishedAt?: number,
+): Promise<void> {
+  await request('', {
+    method: 'PATCH',
+    body: JSON.stringify(finishFixBody(row, fix, finishedAt)),
+  })
 }

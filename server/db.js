@@ -785,6 +785,16 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_book_completions_user
      ON book_completions (server_id, user_id, completions)`,
 
+  // Finishes a listener asked not to count (a second copy of a book, a stray
+  // finish). The book stays finished in ABS. See lib/uncountedFinishes.js.
+  `CREATE TABLE IF NOT EXISTS uncounted_finishes (
+     server_id     TEXT NOT NULL DEFAULT 'local',
+     user_id       TEXT NOT NULL,
+     media_item_id TEXT NOT NULL,          -- ABS books.id
+     created_at    INTEGER NOT NULL,       -- ms epoch
+     PRIMARY KEY (server_id, user_id, media_item_id)
+   )`,
+
   // Books the user declined to rate ("Skip rating" on the prompt). The prompt's
   // own dedupe is the existence of the notification row, which the skip DELETES -
   // so without this the hourly job would recreate the prompt on the next pass and

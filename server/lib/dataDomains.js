@@ -294,6 +294,20 @@ export const DATA_DOMAINS = [
     userRefs: ['book_completions.user_id'],
   },
   {
+    // Finishes a listener chose not to count. Their own decision, not derivable
+    // from anything, so it is always backed up.
+    key: 'uncounted-finishes',
+    tables: ['uncounted_finishes'],
+    files: null,
+    scope: 'server',
+    secretColumns: {},
+    backup: 'always',
+    userExport: false,
+    merge: 'skip',
+    itemRefs: [],
+    userRefs: ['uncounted_finishes.user_id'],
+  },
+  {
     // Achievement unlocks. HS owns these; an unlock's timestamp is not
     // re-derivable if history is trimmed, so it's backed up in FULL (unlike the
     // re-derivable stats_daily). Not merged - ABS user ids differ across installs,
