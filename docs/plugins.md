@@ -31,7 +31,8 @@ the audiobook, and Read with audio treats it like any other ebook.
 
 API: `/hs/plugins` (admin only), see `server/routes/plugins.js`. To add a plugin:
 a tool module, a state, a job in `server/jobs/registry.js` with the same id, an
-entry in `PLUGINS` there, and its wording in `src/pages/config/PluginCard.tsx`.
+entry in `PLUGINS` there, and its wording in `@hearthshelf/core` (`src/lib/plugins.ts`),
+which every app shares.
 
 ## Read with audio
 

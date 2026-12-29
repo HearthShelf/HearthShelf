@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { pluginActionErrorText, pluginFailureText, writtenBookLabel } from '@hearthshelf/core'
 import { askForWrittenBook, getWrittenBook, writtenBookKey } from '@/api/plugins'
 import { Icon } from '@/components/common/Icon'
-import { pluginFailure } from '@/lib/pluginText'
 
 interface MakeEbookButtonProps {
   itemId: string
@@ -29,7 +29,7 @@ export function MakeEbookButton({ itemId, onReady, onToast }: MakeEbookButtonPro
       qc.setQueryData(key, next)
       onToast('An ebook will be made from the audio')
     },
-    onError: () => onToast('That did not work. Try again in a moment.'),
+    onError: () => onToast(pluginActionErrorText('')),
   })
 
   const status = data?.status
@@ -41,22 +41,18 @@ export function MakeEbookButton({ itemId, onReady, onToast }: MakeEbookButtonPro
 
   if (!data?.enabled) return null
   const busy = status === 'asked' || status === 'working'
-  let label = 'Make an ebook'
-  if (status === 'asked') label = 'Ebook is waiting its turn'
-  if (status === 'working')
-    label = `Making an ebook${data.percent != null ? ` ${data.percent}%` : ''}`
   return (
     <button
       className="pill"
       disabled={busy || ask.isPending}
       title={
         status === 'failed'
-          ? `Last time: ${pluginFailure(data.reason)}`
+          ? `Last time: ${pluginFailureText(data.reason)}`
           : 'Write an ebook by listening to the audio'
       }
       onClick={() => ask.mutate()}
     >
-      <Icon name="edit_note" /> {label}
+      <Icon name="edit_note" /> {writtenBookLabel(data)}
     </button>
   )
 }
