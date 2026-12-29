@@ -24,6 +24,7 @@ import { Cover, tintFor } from '@/components/common/Cover'
 import { Icon } from '@/components/common/Icon'
 import { SectionHead } from '@/components/common/SectionHead'
 import { BookTile } from '@/components/library/BookTile'
+import { EbookMark } from '@/components/library/EbookMark'
 import { HomeRequestsShelf } from '@/components/requests/HomeRequestsShelf'
 import { SeriesCard } from '@/components/library/SeriesCard'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
@@ -89,6 +90,7 @@ function ResumeHero({ book, progress }: HeroProps) {
     <div data-cv={tintFor(title ?? 'Untitled')} className="hero-resume-card">
       <Cover
         itemId={book.id}
+        overlay={<EbookMark item={book} />}
         title={title ?? 'Untitled'}
         author={authorName || undefined}
         fs={20}
@@ -165,6 +167,7 @@ function CalmHero({ book, progress }: HeroProps) {
     >
       <Cover
         itemId={book.id}
+        overlay={<EbookMark item={book} />}
         title={title ?? 'Untitled'}
         fs={6}
         onClick={(e) => {
@@ -572,9 +575,7 @@ export function HomePage() {
                       >
                         {sh.entities
                           // Hide books the user dismissed from Continue-Listening.
-                          .filter(
-                            (item) => !(isContinueListening && dismissedItemSet.has(item.id)),
-                          )
+                          .filter((item) => !(isContinueListening && dismissedItemSet.has(item.id)))
                           .map((item) => {
                             const p = progressById.get(item.id)
                             return (

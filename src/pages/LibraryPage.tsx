@@ -239,7 +239,7 @@ export function LibraryPage() {
         return true
       })
     }
-    list = applyLibraryFilter(list, filter, (id) => progressById.get(id))
+    list = applyLibraryFilter(list, filter, (id) => progressById.get(id), followsAudio)
 
     const lastName = (n: string) => n.trim().split(/\s+/).pop() ?? n
     const cmp: Record<LibrarySort, (a: ABSLibraryItem, b: ABSLibraryItem) => number> = {
@@ -272,7 +272,7 @@ export function LibraryPage() {
     }
     if (desc) sorted.reverse()
     return sorted
-  }, [allItems, prog, filter, sort, desc, progressById])
+  }, [allItems, prog, filter, sort, desc, progressById, followsAudio])
 
   // Derive authors / narrators from the full item set.
   const derivePeople = (field: 'authorName' | 'narratorName'): DerivedPerson[] => {
