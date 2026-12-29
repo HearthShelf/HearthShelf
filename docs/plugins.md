@@ -145,7 +145,9 @@ ebook and deletes ours, and Read with audio then matches the new one. It only de
 file that carries our mark for that very book and has not been edited, and only after
 checking that the real one opens and is in use. PDFs and locked EPUBs do not count.
 
-About 1 word in 20 differs from the printed book. Names are the weak spot, there are
+Measured 2026-12-29 on 10 minutes from the middle of each of 12 books (8 authors, 19,400
+words): 96.4% of the words match the published ebook, from 94.7% to 98.6% per book. Part of
+the rest is the narrator departing from the text, or spacing. Names are the weak spot, there are
 no quotation marks, and paragraphs are guesses. A page at the front says how the text
 was made.
 

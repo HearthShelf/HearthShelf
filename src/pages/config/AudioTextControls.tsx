@@ -38,6 +38,19 @@ export function AudioTextControls({ status }: { status: HSAudioTextStatus }) {
   return (
     <div style={{ marginTop: 'var(--s5)' }}>
       <div className="set-group">
+        {status.device && (
+          <PluginChoiceRow
+            title="GPU or CPU"
+            desc={audioTextDeviceText(status)}
+            value={settings.device}
+            options={[
+              { value: 'auto', label: 'Auto' },
+              { value: 'cpu', label: 'CPU' },
+              { value: 'gpu', label: 'GPU' },
+            ]}
+            onChange={(device) => save.mutate({ device })}
+          />
+        )}
         <PluginBooksRows
           settings={settings}
           everyTitle="Every audiobook"
@@ -70,26 +83,13 @@ export function AudioTextControls({ status }: { status: HSAudioTextStatus }) {
           atEnd="Stops when the hours are over and goes on from there next time. Make an ebook does not wait."
           onChange={save.mutate}
         />
-        {status.device && (
-          <PluginChoiceRow
-            title="Runs on"
-            desc={audioTextDeviceText(status)}
-            value={settings.device}
-            options={[
-              { value: 'auto', label: 'Auto' },
-              { value: 'cpu', label: 'Processor' },
-              { value: 'gpu', label: 'Graphics card' },
-            ]}
-            onChange={(device) => save.mutate({ device })}
-          />
-        )}
         <PluginChoiceRow
           title="Books at the same time"
           desc={
             maxAtOnce > 1
               ? 'More gets through a library sooner, but keeps the server busier.'
               : status.device === 'gpu'
-                ? 'The graphics card does one at a time.'
+                ? 'The GPU does one at a time.'
                 : 'This server has room for one at a time.'
           }
           value={Math.min(settings.atOnce, maxAtOnce)}

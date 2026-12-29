@@ -25,7 +25,7 @@ export function ReadAlongControls({ status }: { status: HSReadAlongStatus }) {
           onChange={save.mutate}
         />
         <PluginChoiceRow
-          title="Processor use"
+          title="CPU use"
           desc="Other things on the server always go first. Using less also means less heat and noise."
           value={settings.processor}
           options={[
