@@ -31,6 +31,7 @@ import {
   ConfigIntegrations,
 } from '@/pages/config/ConfigContentPages'
 import { ConfigQuestGiver } from '@/pages/config/ConfigQuestGiver'
+import { ConfigReadAlong } from '@/pages/config/ConfigReadAlong'
 import { ConfigCommunity } from '@/pages/config/ConfigCommunity'
 import { ConfigHosted } from '@/pages/config/ConfigHosted'
 import { StatsPage } from '@/pages/StatsPage'
@@ -144,6 +145,7 @@ function ConfigShellBody({ menuMode = false }: { menuMode?: boolean }) {
       label: 'Features',
       items: [
         { id: 'questgiver', icon: 'explore', label: 'QuestGiver' },
+        { id: 'read-listen', icon: 'auto_stories', label: 'Read+Listen' },
         { id: 'connect', icon: 'hub', label: 'HearthShelf Connect' },
       ],
     },
@@ -227,6 +229,8 @@ function ConfigShellBody({ menuMode = false }: { menuMode?: boolean }) {
         return <ConfigIntegrations />
       case 'questgiver':
         return <ConfigQuestGiver />
+      case 'read-listen':
+        return <ConfigReadAlong />
       case 'community':
         return <ConfigCommunity />
       case 'connect':

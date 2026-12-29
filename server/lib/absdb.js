@@ -1935,6 +1935,25 @@ export async function getActiveListeners(libraryItemIds = [], cutoffMs = 3 * 60 
   })
 }
 
+// Items at least one person has started and not finished, most recently listened
+// first. [] when ABS's database is not mapped.
+export async function getInProgressItemIds() {
+  const c = await ensureClient()
+  if (!c) return []
+  try {
+    const res = await c.execute(`
+      SELECT li.id AS id, MAX(mp.updatedAt) AS at
+      FROM mediaProgresses mp
+      JOIN libraryItems li ON li.mediaId = mp.mediaItemId AND li.mediaType = 'book'
+      WHERE mp.mediaItemType = 'book' AND mp.isFinished = 0 AND mp.currentTime > 0
+      GROUP BY li.id ORDER BY at DESC
+    `)
+    return res.rows.map((r) => String(r.id))
+  } catch {
+    return []
+  }
+}
+
 // --- Per-book progress (for clubs + the notes finished-bypass) -------------
 
 // Per-member progress in one library item, from mediaProgresses (same media-id

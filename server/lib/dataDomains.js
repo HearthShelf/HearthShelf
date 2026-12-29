@@ -419,6 +419,34 @@ export const DATA_DOMAINS = [
     userRefs: [],
   },
   {
+    // Read+Listen sentence timings (lib/readAlongStore.js), one file per book,
+    // and what happened to each book (lib/readAlongState.js). Made from the library's own ebook and audio, so they can be made again.
+    key: 'read-along-timings',
+    tables: [],
+    files: { root: 'readalong', pattern: '<item_id>.json' },
+    scope: 'instance',
+    secretColumns: {},
+    backup: 'never',
+    userExport: false,
+    merge: 'skip',
+    itemRefs: [],
+    userRefs: [],
+  },
+  {
+    // The program and speech model Read+Listen downloads (lib/readAlongTool.js),
+    // plus its working files. Fetched again by adding the feature again.
+    key: 'read-along-tool',
+    tables: [],
+    files: { root: 'readalong-tool', pattern: 'estie-<version>, home/, work/' },
+    scope: 'instance',
+    secretColumns: {},
+    backup: 'never',
+    userExport: false,
+    merge: 'skip',
+    itemRefs: [],
+    userRefs: [],
+  },
+  {
     // A private copy of AudiobookShelf's own database (lib/absReplica.js) that
     // the social/stats queries read instead of ABS's live file. Rebuilt from ABS
     // every few seconds, and it is ABS's data, so it is never backed up,

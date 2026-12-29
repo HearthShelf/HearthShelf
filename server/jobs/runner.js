@@ -13,6 +13,10 @@ import { backfillAbsSeriesIds } from '../lib/subscriptionsStore.js'
 // Per-job mutex: a scheduled tick and a manual "run now" (or two clicks) must
 // never overlap. Value is the in-flight run id.
 const running = new Map() // jobId -> runId
+const CANCELLED = 'Cancelled by admin'
+const INTERRUPTED = 'Interrupted by a restart'
+// Long enough for AudiobookShelf, which starts alongside us, to be answering.
+const RESUME_DELAY_MS = 30 * 1000
 // AbortController for each in-flight run, so an admin can cancel a running job.
 // Value is the controller; keyed by jobId (mirrors `running`).
 const controllers = new Map() // jobId -> AbortController
@@ -33,10 +37,43 @@ export async function cancelJob(jobId) {
   await db
     .execute({
       sql: `UPDATE job_runs SET status = 'error', finished_at = ?, error = ? WHERE id = ? AND status = 'running'`,
-      args: [Date.now(), 'Cancelled by admin', runId],
+      args: [Date.now(), CANCELLED, runId],
     })
     .catch(() => {})
   return runId
+}
+
+// Why a job's latest run failed, or null when it did not (or was only cut short).
+export async function latestJobError(jobId) {
+  const res = await db.execute({
+    sql: `SELECT status, error FROM job_runs WHERE server_id = ? AND job_id = ?
+          ORDER BY started_at DESC LIMIT 1`,
+    args: [await getServerId(), jobId],
+  })
+  const row = res.rows[0]
+  if (row?.status !== 'error' || [CANCELLED, INTERRUPTED].includes(row.error)) return null
+  return String(row.error ?? '')
+}
+
+// Runs still marked running when the server starts belong to a process that is
+// gone. Close them, or the panel shows them as running until the next run. Jobs
+// long enough to be cut off often (resumeAfterRestart) start again right away.
+async function closeInterruptedRuns() {
+  const cutOff = await db.execute({
+    sql: `SELECT DISTINCT job_id FROM job_runs WHERE server_id = ? AND status = 'running'`,
+    args: [await getServerId()],
+  })
+  await db.execute({
+    sql: `UPDATE job_runs SET status = 'error', finished_at = ?, error = ?
+          WHERE server_id = ? AND status = 'running'`,
+    args: [Date.now(), INTERRUPTED, await getServerId()],
+  })
+  for (const { job_id: id } of cutOff.rows) {
+    if (JOBS.find((j) => j.id === id)?.resumeAfterRestart) {
+      const timer = setTimeout(() => void runJob(id, { trigger: 'schedule' }), RESUME_DELAY_MS)
+      timer.unref?.()
+    }
+  }
 }
 
 // How many finished runs to keep per job. Everything older is deleted after each
@@ -161,7 +198,7 @@ export async function runJob(jobId, { trigger = 'manual' } = {}) {
       // If we were aborted mid-run, cancelJob() already wrote the 'error' row;
       // don't clobber it with an 'ok'.
       if (controller.signal.aborted) {
-        logger.warn('Cancelled by admin')
+        logger.warn(CANCELLED)
       } else {
         // Guard on status = 'running' so a cancel that lands right as the job
         // finishes stays authoritative (the cancelled 'error' row isn't clobbered).
@@ -174,16 +211,14 @@ export async function runJob(jobId, { trigger = 'manual' } = {}) {
         logger.info(`Finished: ${summary ?? 'Done'}`)
       }
     } catch (err) {
-      const msg = controller.signal.aborted
-        ? 'Cancelled by admin'
-        : String(err?.message ?? err).slice(0, 500)
+      const msg = controller.signal.aborted ? CANCELLED : String(err?.message ?? err).slice(0, 500)
       await db
         .execute({
           sql: `UPDATE job_runs SET status = 'error', finished_at = ?, error = ? WHERE id = ? AND status = 'running'`,
           args: [Date.now(), msg, runId],
         })
         .catch(() => {})
-      logger.error(controller.signal.aborted ? 'Cancelled by admin' : `Failed: ${msg}`)
+      logger.error(controller.signal.aborted ? CANCELLED : `Failed: ${msg}`)
     } finally {
       running.delete(jobId)
       controllers.delete(jobId)
@@ -275,6 +310,8 @@ export function nextCronRun(cron, from = new Date()) {
 // Timers are unref()'d so they never keep the process alive. Jobs do NOT run
 // immediately on boot; the first run is on schedule or a manual click.
 export function startJobs() {
+  void closeInterruptedRuns().catch(() => {})
+
   // Link series follows to their ABS series once at boot, from the roster the
   // series-roster job already built. Pure SQL over existing rows (no Audible
   // calls), so it is cheap and safe to run every start - and an upgrade heals

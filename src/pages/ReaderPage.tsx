@@ -2,7 +2,14 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import ePub, { type Book, type Rendition, type NavItem } from 'epubjs'
-import { cfiStorageKey, readerDimOpacity, audioAnchorFraction } from '@hearthshelf/core'
+import {
+  cfiStorageKey,
+  readerDimOpacity,
+  audioAnchorFraction,
+  READ_ALONG_COLORS,
+} from '@hearthshelf/core'
+import { getReadAlong, readAlongKey } from '@/api/readAlong'
+import { useReadAlong } from '@/hooks/useReadAlong'
 import { getItem, ebookUrl, libraryKeys } from '@/api/libraries'
 import { useAuthStore } from '@/store/authStore'
 import { usePlayerStore } from '@/store/playerStore'
@@ -45,6 +52,8 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
   const bookRef = useRef<Book | null>(null)
   const renditionRef = useRef<Rendition | null>(null)
 
+  // The live rendition as state, so Read+Listen can attach to each new one.
+  const [rendition, setRendition] = useState<Rendition | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [toc, setToc] = useState<NavItem[]>([])
@@ -68,8 +77,9 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
   const audioCurrent = usePlayerStore((s) => s.currentTime)
   const audioDuration = usePlayerStore((s) => s.duration)
   const audioOn = !!itemId && sessionId === itemId
-  const { playItem } = usePlayer()
-  const hasAudio = (detail?.media.numAudioFiles ?? 0) > 0
+  const speed = usePlayerStore((s) => s.playbackSpeed)
+  const { playItem, seek } = usePlayer()
+  const hasAudio = (detail?.media.audioFiles?.length ?? 0) > 0
 
   // Move the reading position to roughly where the audio is. epub.js maps a
   // percentage through the page through the book to a CFI; the audio's
@@ -82,6 +92,25 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
     const cfi = book.locations.cfiFromPercentage(pct)
     if (cfi) void rendition.display(cfi)
   }, [audioCurrent, audioDuration])
+
+  // Read+Listen: with sentence timings the page follows the narration exactly.
+  const { data: timings } = useQuery({
+    queryKey: readAlongKey(itemId ?? ''),
+    queryFn: () => getReadAlong(itemId as string),
+    enabled: Boolean(itemId && hasAudio),
+    staleTime: 10 * 60 * 1000,
+  })
+  const readAlong = useReadAlong({
+    rendition: loading ? null : rendition,
+    timings,
+    clock: audioOn ? { positionSec: audioCurrent, playing: isPlaying, rate: speed } : null,
+    color: READ_ALONG_COLORS[prefs.theme],
+    onSeek: (startAtSec) => {
+      if (!itemId) return
+      if (audioOn) seek(startAtSec)
+      else void playItem(itemId, startAtSec)
+    },
+  })
 
   // ---- Build the epub.js book + rendition once we have an item + viewer ----
   useEffect(() => {
@@ -115,6 +144,7 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
           allowScriptedContent: false,
         })
         renditionRef.current = rendition
+        setRendition(rendition)
 
         const savedCfi = localStorage.getItem(cfiStorageKey(itemId)) || undefined
         rendition
@@ -161,6 +191,7 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
       book?.destroy()
       bookRef.current = null
       renditionRef.current = null
+      setRendition(null)
     }
     // Recreate when the book or the flow-affecting layout changes. Token is
     // read fresh (getState) so auth refreshes don't churn the rendition.
@@ -263,7 +294,7 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
             {audioDuration > 0 && (
               <button
                 className="rd-btn rd-icon"
-                onClick={jumpToAudioSpot}
+                onClick={readAlong.active ? readAlong.follow : jumpToAudioSpot}
                 title="Jump to where the audio is"
               >
                 <Icon name="my_location" />
@@ -344,6 +375,16 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
         )}
         <div ref={viewerRef} className="reader-viewer" />
         <div className="reader-dim" style={{ opacity: dim }} />
+        {readAlong.active && !readAlong.following && (
+          <button
+            type="button"
+            onClick={readAlong.follow}
+            className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium shadow-lg"
+            style={{ background: theme.surface, color: theme.ink, borderColor: theme.line }}
+          >
+            <Icon name="my_location" /> Back to the narration
+          </button>
+        )}
       </div>
 
       <div className="rd-pagebar">

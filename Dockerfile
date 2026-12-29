@@ -40,6 +40,17 @@ RUN npm ci --omit=dev
 # what ships inside the AIO image. Dependabot (docker ecosystem) proposes bumps.
 FROM ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed AS abs
 
+# glibc and friends for the Read+Listen aligner (server/lib/readAlongTool.js), a
+# prebuilt program that cannot run on Alpine's musl. Kept in a folder of their
+# own and used only to start that program; about 6 MB. -L copies the libraries
+# themselves instead of the links to them.
+FROM debian:bookworm-slim AS glibc
+RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 libatomic1 && \
+    mkdir /glibc && cd /lib/*-linux-gnu && \
+    cp -L ld-linux-*.so.* libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 \
+      libresolv.so.2 libnss_dns.so.2 libnss_files.so.2 libgcc_s.so.1 /glibc/ && \
+    cp -L /usr/lib/*-linux-gnu/libstdc++.so.6 /usr/lib/*-linux-gnu/libatomic.so.1 /glibc/
+
 # --- slim: HearthShelf only (default target) -------------------------------
 
 FROM nginx:alpine AS slim
@@ -71,6 +82,7 @@ COPY nginx/rate-limit.conf /etc/nginx/conf.d/01-hs-rate-limit.conf
 COPY --from=builder /app/packages/core /app/packages/core
 COPY server/ /app/server/
 COPY --from=server-deps /app/server/node_modules /app/server/node_modules
+COPY --from=glibc /glibc /usr/local/lib/hearthshelf/glibc
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
 
@@ -132,6 +144,7 @@ RUN cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.stock
 COPY --from=builder /app/packages/core /app/packages/core
 COPY server/ /app/server/
 COPY --from=server-deps /app/server/node_modules /app/server/node_modules
+COPY --from=glibc /glibc /usr/local/lib/hearthshelf/glibc
 
 # Bundled AudiobookShelf: its app tree and the nunicode sqlite extension it
 # loads at runtime, copied straight out of the official image.

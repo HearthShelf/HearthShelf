@@ -10,6 +10,7 @@ import { runSeriesSuggest } from './seriesSuggest.js'
 import { runAbsFinishBackfill } from './absFinishBackfill.js'
 import { runQueueRecompute } from './queueRecompute.js'
 import { runClubAutoAdvance } from './clubAutoAdvance.js'
+import { runReadAlongSync } from './readAlongSync.js'
 import { runBackupJob } from '../lib/backup.js'
 import { getBackupConfig } from '../backupConfig.js'
 
@@ -97,6 +98,17 @@ export const JOBS = [
     // server with none does a single indexed query and stops.
     defaultIntervalMs: HOUR_MS,
     run: runClubAutoAdvance,
+  },
+  {
+    id: 'read-along',
+    name: 'Read+Listen sync',
+    description:
+      'Lines up ebooks with their audiobooks so the words light up as they are read aloud. Does nothing until Read+Listen is added under Config > Read+Listen.',
+    // Hourly so a newly added book is picked up the same day; with nothing new
+    // to do a run is one listing of the library.
+    defaultIntervalMs: HOUR_MS,
+    resumeAfterRestart: true,
+    run: runReadAlongSync,
   },
   {
     id: 'hs-backup',
