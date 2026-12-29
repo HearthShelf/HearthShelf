@@ -38,7 +38,7 @@ RUN npm ci --omit=dev
 # Pull the official ABS image so the aio stage can copy its runtime out of it.
 # Pinned to a version AND its digest, so a moved or replaced tag can never change
 # what ships inside the AIO image. Dependabot (docker ecosystem) proposes bumps.
-FROM ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed AS abs
+FROM ghcr.io/advplyr/audiobookshelf:3.0.1@sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69 AS abs
 
 # glibc and friends for the plugins' programs (server/lib/pluginTool.js), which
 # are prebuilt and cannot run on Alpine's musl. Kept in a folder of their
