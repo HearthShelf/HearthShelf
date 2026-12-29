@@ -44,7 +44,8 @@ export function unsupportedReason(platforms) {
 
 // --- pinned files -----------------------------------------------------------
 //
-// A file is { file, url, size, sha256, dest, executable? }. An archive has
+// A file is { file, url, size, sha256, dest, executable? }. An archive (.tar.bz2, or a
+// zip under any other name) has
 // `unpack` instead of `dest`: { dir, members: [{ from, name, size, executable? }] },
 // and only those members are kept.
 
@@ -92,21 +93,23 @@ export async function downloadTo(url, dest, { headers, signal, onBytes } = {}) {
   }
 }
 
-async function unpack(archive, { dir, members }, signal) {
+async function unpack(archive, { url, unpack: { dir, members } }, signal) {
   const temp = `${archive}.d`
   await fsp.rm(temp, { recursive: true, force: true })
   await fsp.mkdir(temp, { recursive: true })
+  const from = path.basename(archive)
+  const to = path.basename(temp)
+  const names = members.map((m) => m.from)
   try {
     await new Promise((resolve, reject) => {
-      const child = spawn(
-        'tar',
-        ['-xjf', path.basename(archive), '-C', path.basename(temp), ...members.map((m) => m.from)],
-        {
-          cwd: path.dirname(archive),
-          stdio: ['ignore', 'ignore', 'pipe'],
-          signal,
-        },
-      )
+      const [command, args] = url.endsWith('.tar.bz2')
+        ? ['tar', ['-xjf', from, '-C', to, ...names]]
+        : ['unzip', ['-q', '-o', from, ...names, '-d', to]]
+      const child = spawn(command, args, {
+        cwd: path.dirname(archive),
+        stdio: ['ignore', 'ignore', 'pipe'],
+        signal,
+      })
       let said = ''
       child.stderr.on('data', (d) => (said = (said + d).slice(-500)))
       child.once('error', reject)
@@ -147,7 +150,7 @@ async function fetchPinned(file, { signal, onProgress }) {
         throw new ToolError('checksum', `${file.file} is not the file HearthShelf expects`)
       }
       if (file.unpack) {
-        await unpack(part, file.unpack, signal)
+        await unpack(part, file, signal)
         await fsp.rm(part, { force: true })
         return
       }
@@ -215,19 +218,26 @@ export function allowedCores(list = readText('/proc/self/status')) {
 export const totalMemory = () =>
   Math.min(os.totalmem(), Number(readText('/sys/fs/cgroup/memory.max')) || Infinity)
 
+/** How to start a program that needs glibc: directly, or with the copy we carry. */
+export function programCommand(exe, args, libs = []) {
+  if (!isMusl()) return { command: exe, args }
+  const { dir, loader } = glibcLoader()
+  return { command: loader, args: ['--library-path', [dir, ...libs].join(':'), exe, ...args] }
+}
+
 /**
  * Run a downloaded program once. It gets a bare environment (none of the server's
  * keys) and the lowest CPU priority, so playback and browsing always come first.
  * `needsBytes` is the memory it uses: without that much free it is not started.
  * `processor` ('quarter', 'half' or 'all') is how many cores it may touch, for a
  * program that takes all it finds.
- * `libs` is a folder of libraries it came with; `onOutput` receives stdout,
+ * `libs` is the folders of libraries it came with; `onOutput` receives stdout,
  * `onText` everything it says.
  */
 export function runProgram(
   exe,
   args,
-  { home, scratch, needsBytes, env = {}, libs, processor = 'all', signal, onOutput, onText },
+  { home, scratch, needsBytes, env = {}, libs = [], processor = 'all', signal, onOutput, onText },
 ) {
   const free = freeMemory()
   if (free < needsBytes) {
@@ -239,13 +249,7 @@ export function runProgram(
       ),
     )
   }
-  let command = exe
-  let argv = args
-  if (isMusl()) {
-    const { dir, loader } = glibcLoader()
-    command = loader
-    argv = ['--library-path', [dir, libs].filter(Boolean).join(':'), exe, ...args]
-  }
+  let { command, args: argv } = programCommand(exe, args, libs)
   if (processor !== 'all' && process.platform === 'linux') {
     const cores = allowedCores()
     const some = Math.max(1, Math.floor(cores.length / (processor === 'half' ? 2 : 4)))
@@ -263,7 +267,7 @@ export function runProgram(
     TEMP: scratch,
     TMP: scratch,
     ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
-    ...(libs && !isMusl() ? { LD_LIBRARY_PATH: libs } : {}),
+    ...(libs.length && !isMusl() ? { LD_LIBRARY_PATH: libs.join(path.delimiter) } : {}),
     ...env,
   }
   return new Promise((resolve, reject) => {

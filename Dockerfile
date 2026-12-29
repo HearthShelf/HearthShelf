@@ -48,7 +48,7 @@ FROM debian:bookworm-slim AS glibc
 RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 libatomic1 && \
     mkdir /glibc && cd /lib/*-linux-gnu && \
     cp -L ld-linux-*.so.* libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 \
-      libresolv.so.2 libnss_dns.so.2 libnss_files.so.2 libgcc_s.so.1 /glibc/ && \
+      libresolv.so.2 libnss_dns.so.2 libnss_files.so.2 libgcc_s.so.1 libz.so.1 /glibc/ && \
     cp -L /usr/lib/*-linux-gnu/libstdc++.so.6 /usr/lib/*-linux-gnu/libatomic.so.1 /glibc/
 
 # --- slim: HearthShelf only (default target) -------------------------------

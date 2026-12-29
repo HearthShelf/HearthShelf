@@ -97,6 +97,7 @@ admin decides what it does (Config > Plugins, `HSAudioTextSettings` in core):
 | `all` | off | Every audiobook without an ebook, now and later |
 | `hours` | any time | Only between two server times; can run past midnight |
 | `atOnce` | 1 | Up to 4, limited by the server's memory and cores |
+| `device` | auto | The graphics card when there is a usable one, or always one of the two |
 | `replace` | on | Delete ours when the real EPUB arrives |
 
 **Convert all** does every book there is at that moment, once. **Make an ebook** on a
@@ -113,9 +114,25 @@ An ebook that was written and later deleted is not made again unless asked for.
 | --- | --- |
 | `server/lib/audioTextAudio.js` | Cuts the audio into 15 to 30 second pieces at quiet spots |
 | `server/lib/audioTextTool.js` | Runs the speech program on them |
+| `server/lib/audioTextCard.js` | Finds a graphics card, and what it needs |
 | `server/lib/audioTextWrite.js` | Words to paragraphs (by pauses), chapters (the audiobook's own) and an EPUB |
 | `server/lib/audioTextLibrary.js` | Saves `<Title> (from audio).epub` in the book's folder |
 | `server/lib/audioTextReplace.js` | Swaps ours for the real EPUB |
+
+### On a graphics card
+
+An NVIDIA card does this more than ten times faster than a server's processor. HearthShelf
+has to be given access to it: `--runtime=nvidia` (or `--gpus all`) with
+`NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=compute,utility`. It then
+needs about 2.6 GB of free memory on the card, driver 525 or newer, and a 3 GB download
+(6 GB of disk while unpacking) that is only made when the card will be used. That
+includes NVIDIA's own libraries, under NVIDIA's license.
+
+With `auto`, a card that is missing, too full or fails means the processor does the work,
+and the card is tried again within the hour. With `gpu`, books wait for the card. A book
+that changes over keeps what it has. The speech program itself falls back to the
+processor without saying so when the card does not work, which would take days with the
+card's model, so `transcribe` watches for that and stops it.
 
 Saving adds one new file and never replaces one. It goes through AudiobookShelf's own
 upload when that leads back to the same folder, and is written directly when it does

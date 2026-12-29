@@ -32,7 +32,9 @@ export function cutPoint(samples) {
   return MIN_SEC * RATE + best * STEP + STEP / 2
 }
 
-function wav(pcm) {
+function wav(samples, pad) {
+  const missing = pad ? MAX_SEC * BYTES_PER_SEC - samples.length : 0
+  const pcm = missing > 0 ? Buffer.concat([samples, Buffer.alloc(missing)]) : samples
   const h = Buffer.alloc(44)
   h.write('RIFF', 0)
   h.writeUInt32LE(36 + pcm.length, 4)
@@ -52,8 +54,10 @@ function wav(pcm) {
 /** Yield { file, startSec, endBytes, endSec } for each piece of one audio file,
  *  written into `dir`. Times count from the start of that file. `fromBytes` skips
  *  what an earlier run already did: that part is still decoded, which takes seconds,
- *  because jumping into an MP3 can land in the wrong place. */
-export async function* pieces(audioFile, dir, prefix, { signal, fromBytes = 0 } = {}) {
+ *  because jumping into an MP3 can land in the wrong place. `pad` fills every file up
+ *  with silence to the same length: a graphics card prepares itself again, for about a
+ *  second, for each length it has not seen. */
+export async function* pieces(audioFile, dir, prefix, { signal, fromBytes = 0, pad = false } = {}) {
   const child = spawn(
     process.env.HS_FFMPEG_PATH || 'ffmpeg',
     // prettier-ignore
@@ -75,7 +79,7 @@ export async function* pieces(audioFile, dir, prefix, { signal, fromBytes = 0 } 
   let toSkip = fromBytes
   const write = async (pcm) => {
     const file = path.join(dir, `${prefix}-${String(++n).padStart(5, '0')}.wav`)
-    await fs.writeFile(file, wav(pcm))
+    await fs.writeFile(file, wav(pcm, pad))
     const piece = { file, startSec: doneBytes / BYTES_PER_SEC }
     doneBytes += pcm.length
     return { ...piece, endBytes: doneBytes, endSec: doneBytes / BYTES_PER_SEC }

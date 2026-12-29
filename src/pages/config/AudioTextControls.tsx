@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
+  audioTextDeviceText,
   audioTextTimeText,
   bookTotalsText,
   pluginActionErrorText,
@@ -69,12 +70,27 @@ export function AudioTextControls({ status }: { status: HSAudioTextStatus }) {
           atEnd="Stops when the hours are over and goes on from there next time. Make an ebook does not wait."
           onChange={save.mutate}
         />
+        {status.device && (
+          <PluginChoiceRow
+            title="Runs on"
+            desc={audioTextDeviceText(status)}
+            value={settings.device}
+            options={[
+              { value: 'auto', label: 'Auto' },
+              { value: 'cpu', label: 'Processor' },
+              { value: 'gpu', label: 'Graphics card' },
+            ]}
+            onChange={(device) => save.mutate({ device })}
+          />
+        )}
         <PluginChoiceRow
           title="Books at the same time"
           desc={
             maxAtOnce > 1
               ? 'More gets through a library sooner, but keeps the server busier.'
-              : 'This server has room for one at a time.'
+              : status.device === 'gpu'
+                ? 'The graphics card does one at a time.'
+                : 'This server has room for one at a time.'
           }
           value={Math.min(settings.atOnce, maxAtOnce)}
           options={Array.from({ length: maxAtOnce }, (_, i) => ({

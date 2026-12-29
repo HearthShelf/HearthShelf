@@ -26,7 +26,7 @@ import {
 } from '../lib/audioTextState.js'
 import * as readAlongTool from '../lib/readAlongTool.js'
 import { readAlongSettings, readAlongState } from '../lib/readAlongState.js'
-import { audioTextDetails, audioTextLive, wakeAudioText } from '../jobs/audioText.js'
+import { audioTextDetails, audioTextLive, deviceChanged, wakeAudioText } from '../jobs/audioText.js'
 import { readAlongDetails, readAlongLive } from '../jobs/readAlongSync.js'
 import { cancelJob, isJobRunning, latestJobError, runJob } from '../jobs/runner.js'
 
@@ -45,8 +45,14 @@ const PLUGINS = [
     tool: audioTextTool,
     state: audioTextState,
     live: audioTextLive,
-    details: async () => ({ audioText: await audioTextDetails() }),
-    changeSettings,
+    details: async () => {
+      const { downloadBytes, ...audioText } = await audioTextDetails()
+      return { audioText, downloadBytes }
+    },
+    changeSettings: (patch) => {
+      if (patch?.device) deviceChanged()
+      return changeSettings(patch)
+    },
   },
 ]
 const PREFIX = '/hs/plugins'

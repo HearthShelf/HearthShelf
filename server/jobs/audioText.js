@@ -12,11 +12,13 @@ import path from 'node:path'
 import { minutesUntilOpen } from '@hearthshelf/core'
 import { audioTextState, settingsOf, stopConvertAll } from '../lib/audioTextState.js'
 import { pieces } from '../lib/audioTextAudio.js'
+import { cardFailed, chooseDevice, forgetCardFailure, graphicsCard } from '../lib/audioTextCard.js'
 import { addEbook } from '../lib/audioTextLibrary.js'
 import { audioKey, dropPartial, loadPartial, savePartial } from '../lib/audioTextPartial.js'
 import { canConvert, pickBooks, pickNow } from '../lib/audioTextPick.js'
 import { replaceOurs, sha256 } from '../lib/audioTextReplace.js'
 import {
+  downloadSize,
   installTool,
   isInstalled,
   maxAtOnce,
@@ -43,9 +45,12 @@ import { readAlongState } from '../lib/readAlongState.js'
 
 const DECIDE_EVERY_MS = 5000
 // Pieces handed over at a time, about an hour and a half of audio. The program can
-// take half a minute to start; more pieces at once would only need more disk.
-const BATCH = 240
-const BATCH_BYTES = BATCH * 30 * 32000
+// take half a minute to start; more pieces at once would only need more disk. A
+// graphics card is done with that many in under a minute, so it gets more.
+const BATCH = { cpu: 240, gpu: 720 }
+// The first is small, so the wait before it starts is short.
+const FIRST_BATCH = 120
+const batchBytes = (device) => 2 * BATCH[device] * 30 * 32000 // one being cut, one worked on
 const SAVE_EVERY_MS = 60 * 1000
 // A book with fewer words than this per hour is music or silence, not reading.
 const MIN_WORDS_PER_HOUR = 1500
@@ -60,6 +65,7 @@ const workRoot = () => path.join(toolDir(), 'work')
 let phase = null // null between runs, else 'downloading' | 'checking' | 'syncing'
 let downloaded = 0
 let left = 0
+let using = null // 'cpu' | 'gpu', what the books under way are done with
 const active = new Map() // book id -> { book, step, percent, controller, promise }
 
 export function audioTextLive() {
@@ -80,9 +86,15 @@ export async function audioTextDetails() {
   const state = await audioTextState.get()
   const library = state.enabled ? lastLook() : null
   const waiting = library && pickBooks(library.audiobooks, state, library.recent)
+  const settings = settingsOf(state)
+  const card = await graphicsCard(onCard())
+  const device = chooseDevice(settings.device, card)
   return {
-    settings: settingsOf(state),
-    maxAtOnce: maxAtOnce(),
+    settings,
+    device,
+    card,
+    downloadBytes: downloadSize(device),
+    maxAtOnce: atMost(device),
     convertingAll: !!state.data.convertAllAt,
     waiting: waiting && totals(waiting),
     possible:
@@ -90,17 +102,23 @@ export async function audioTextDetails() {
       totals(
         library.audiobooks.filter((b) => canConvert(b) && state.books[b.id]?.status !== 'ready'),
       ),
-    speed: state.data.speed ?? null,
+    speed: state.data[SPEED[device]] ?? null,
     serverTime: clockNow(),
   }
 }
+
+// The two are timed apart.
+const SPEED = { cpu: 'speed', gpu: 'cardSpeed' }
+const onCard = () => using === 'gpu' && active.size > 0
+/** A second book on the card would need its memory twice and finish no sooner. */
+const atMost = (device) => (device === 'gpu' ? 1 : maxAtOnce())
 
 const named = ({ id, title }) => ({ id, title })
 const underWay = () => [...active.values()].map(({ book }) => named(book))
 
 // --- one book -----------------------------------------------------------------
 
-async function listen({ tracks, work, key, book, signal, share, onStart, onProgress }) {
+async function listen({ device, tracks, work, key, book, signal, share, onStart, onProgress }) {
   const dir = path.join(work, 'pieces')
   await fs.mkdir(dir, { recursive: true })
   const at = (await loadPartial(book.id, key)) ?? { words: [], track: 0, bytes: 0, sec: 0 }
@@ -110,15 +128,19 @@ async function listen({ tracks, work, key, book, signal, share, onStart, onProgr
   let saving = Promise.resolve()
   const save = () => (saving = saving.then(() => savePartial(book.id, key, at)).catch(() => {}))
   let batch = []
+  let working = Promise.resolve()
+  const stopped = new AbortController()
+  let size = FIRST_BATCH
 
-  const flush = async () => {
+  const hear = async (batch) => {
     if (!batch.length) return
     try {
       await transcribe(
         batch.map((p) => p.file),
         {
+          device,
           scratch: work,
-          signal,
+          signal: AbortSignal.any([signal, stopped.signal]),
           share: share(),
           onResult: (i, result) => {
             const piece = batch[i]
@@ -136,35 +158,55 @@ async function listen({ tracks, work, key, book, signal, share, onStart, onProgr
       await save()
     }
     await Promise.all(batch.map((p) => fs.rm(p.file, { force: true })))
-    batch = []
     if (!looksEnglish(at.words)) {
       throw new BookError('language', 'The recording does not sound like English')
     }
   }
 
-  const { track: firstTrack, bytes: firstBytes } = at
-  for (const [i, track] of tracks.entries()) {
-    if (i < firstTrack) continue
-    const fromBytes = i === firstTrack ? firstBytes : 0
-    for await (const p of pieces(track.file, dir, track.name, { signal, fromBytes })) {
-      batch.push({
-        file: p.file,
-        at: track.startSec + p.startSec,
-        end: track.startSec + p.endSec,
-        track: i,
-        bytes: p.endBytes,
-      })
-      if (batch.length >= BATCH) await flush()
-    }
+  /** Hand over what has been cut. It is worked on while the next is being cut. */
+  const flush = async () => {
+    await working
+    working = hear(batch)
+    working.catch(() => {}) // seen by whoever waits for it next
+    batch = []
+    size = BATCH[device]
   }
-  await flush()
-  return at.words
+
+  const { track: firstTrack, bytes: firstBytes } = at
+  try {
+    for (const [i, track] of tracks.entries()) {
+      if (i < firstTrack) continue
+      const fromBytes = i === firstTrack ? firstBytes : 0
+      for await (const p of pieces(track.file, dir, track.name, {
+        signal,
+        fromBytes,
+        pad: device === 'gpu',
+      })) {
+        batch.push({
+          file: p.file,
+          at: track.startSec + p.startSec,
+          end: track.startSec + p.endSec,
+          track: i,
+          bytes: p.endBytes,
+        })
+        if (batch.length >= size) await flush()
+      }
+    }
+    await flush()
+    await working
+    return at.words
+  } catch (err) {
+    // The audio could not be cut: do not leave the program running.
+    stopped.abort()
+    await working.catch(() => {})
+    throw err
+  }
 }
 
 const readItem = (id, token, signal) =>
   absGet(token, `/api/items/${encodeURIComponent(id)}?expanded=1`, signal)
 
-async function processBook({ book, token, signal, share, step, onStart, onAudio }) {
+async function processBook({ book, device, token, signal, share, step, onStart, onAudio }) {
   const item = await readItem(book.id, token, signal)
   if (item.media?.ebookFile) return null
   if (item.isFile) {
@@ -179,10 +221,11 @@ async function processBook({ book, token, signal, share, step, onStart, onAudio 
   await fs.mkdir(work, { recursive: true })
   try {
     step('preparing')
-    await ensureSpace(work, BATCH_BYTES)
+    await ensureSpace(work, batchBytes(device))
     const tracks = await gatherAudio({ item, dir: path.join(work, 'audio'), token, signal })
     const durationSec = Number(item.media.duration)
     const words = await listen({
+      device,
       tracks,
       work,
       key: audioKey(item),
@@ -219,6 +262,8 @@ async function processBook({ book, token, signal, share, step, onStart, onAudio 
 let wake = () => {}
 /** Decide again now: a setting changed or a book was asked for. */
 export const wakeAudioText = () => wake()
+/** The admin picked what does the work: a card that failed gets another chance. */
+export const deviceChanged = forgetCardFailure
 
 /** Swap ours for the real EPUB wherever one has turned up. Returns how many. */
 async function replaceWhereReal({ audiobooks, token, signal, logger }) {
@@ -260,7 +305,7 @@ export async function runAudioText(logger, signal = new AbortController().signal
   let stopWith = null // a problem with the server that ends the run
   const tried = new Set()
   let memoryLimit = Infinity
-  const timed = { audioSec: 0, ms: 0, since: 0 }
+  let timed = { audioSec: 0, ms: 0, since: 0 }
 
   const start = (book, token) => {
     const controller = new AbortController()
@@ -271,6 +316,7 @@ export async function runAudioText(logger, signal = new AbortController().signal
     timed.since ||= startedAt
     entry.promise = processBook({
       book,
+      device: using,
       token,
       signal: AbortSignal.any([signal, controller.signal]),
       share: () => active.size,
@@ -300,6 +346,14 @@ export async function runAudioText(logger, signal = new AbortController().signal
           memoryLimit = active.size - 1
           logger.warn(`Short of memory: doing ${memoryLimit} at once`)
           return
+        }
+        if (err.code === 'card') {
+          cardFailed()
+          if (settingsOf(await audioTextState.get()).device === 'auto') {
+            // It keeps what it has, and the processor goes on from there.
+            logger.warn(`${err.message}. Using the processor for now`)
+            return
+          }
         }
         const reason = err.reason ?? 'error'
         if (reason === 'error' && !isServerProblem(err)) await assertAbsAnswers(token, signal)
@@ -334,20 +388,57 @@ export async function runAudioText(logger, signal = new AbortController().signal
   const saveSpeed = async () => {
     const ms = timed.ms + (timed.since ? Date.now() - timed.since : 0)
     if (ms < MIN_TIMED_MS || !timed.audioSec) return
-    await audioTextState.setData({ speed: Math.round((timed.audioSec * 10000) / ms) / 10 })
+    await audioTextState.setData({
+      [SPEED[using]]: Math.round((timed.audioSec * 10000) / ms) / 10,
+    })
+  }
+
+  const pauseAll = async () => {
+    for (const { controller } of active.values()) controller.abort(PAUSED)
+    await Promise.allSettled([...active.values()].map((e) => e.promise))
+  }
+
+  /** Get ready to work with `device`. False when that came to nothing and what to use has
+   *  to be decided again. */
+  const switchTo = async (device, setting) => {
+    if (device !== using) {
+      await pauseAll()
+      if (using) await saveSpeed()
+      timed = { audioSec: 0, ms: 0, since: 0 }
+      using = device
+      logger.info(`Using the ${device === 'gpu' ? 'graphics card' : 'processor'}`)
+    }
+    if (isInstalled(device)) return true
+    logger.info('Downloading what Audio to text needs')
+    phase = 'downloading'
+    downloaded = 0
+    // Picking something else stops the download.
+    const changed = new AbortController()
+    wake = async () => {
+      if (settingsOf(await audioTextState.get()).device !== setting) changed.abort()
+    }
+    try {
+      await installTool(device, {
+        signal: AbortSignal.any([signal, changed.signal]),
+        onProgress: (done, total) => (downloaded = Math.floor((done / total) * 100)),
+      })
+      return true
+    } catch (err) {
+      if (signal.aborted) throw err
+      if (changed.signal.aborted) return false
+      if (device !== 'gpu' || setting !== 'auto') throw err
+      cardFailed()
+      logger.warn(`Could not set up the graphics card: ${err.message}`)
+      return false
+    } finally {
+      wake = () => {}
+      phase = 'checking'
+    }
   }
 
   try {
-    if (!isInstalled()) {
-      logger.info('Downloading what Audio to text needs')
-      phase = 'downloading'
-      downloaded = 0
-      await installTool({
-        signal,
-        onProgress: (done, total) => (downloaded = Math.floor((done / total) * 100)),
-      })
-    }
     phase = 'checking'
+    using = null
     await fs.rm(workRoot(), { recursive: true, force: true })
     await audioTextState.noteInterrupted()
     let checkedAt = 0
@@ -359,6 +450,12 @@ export async function runAudioText(logger, signal = new AbortController().signal
       if (stopWith) throw stopWith
       const state = await audioTextState.get()
       const settings = settingsOf(state)
+      const card = await graphicsCard(onCard())
+      const device = chooseDevice(settings.device, card)
+      const cardMissing = device === 'gpu' && (!card || card.problem)
+      if (!cardMissing && (device !== using || !isInstalled(device))) {
+        if (!(await switchTo(device, settings.device))) continue
+      }
 
       if (Date.now() - checkedAt > LIBRARY_MS) {
         token = await getAdminCredential()
@@ -388,12 +485,16 @@ export async function runAudioText(logger, signal = new AbortController().signal
         if (!some) await stopConvertAll()
       }
 
-      const limit = Math.min(settings.atOnce, maxAtOnce(), memoryLimit)
+      const limit = Math.min(settings.atOnce, atMost(device), memoryLimit)
       const turn = pickNow(queue, settings, {
         clock: clockNow(),
         activeIds: new Set(active.keys()),
         limit,
       })
+      if (cardMissing && turn.length) {
+        const why = card ? `the ${card.name} cannot be used (${card.problem})` : 'none was found'
+        throw Object.assign(new Error(`Waiting for the graphics card: ${why}`), { code: 'card' })
+      }
       const ids = new Set(turn.map((b) => b.id))
       for (const [id, entry] of active) {
         if (!ids.has(id) && !entry.controller.signal.aborted) {
@@ -427,8 +528,7 @@ export async function runAudioText(logger, signal = new AbortController().signal
     if (left) summary.push(`${left} waiting for the set hours`)
     return summary.join(', ')
   } finally {
-    for (const { controller } of active.values()) controller.abort(PAUSED)
-    await Promise.allSettled([...active.values()].map((e) => e.promise))
+    await pauseAll()
     wake = () => {}
     phase = null
     if ((await audioTextState.get()).enabled) await saveSpeed()

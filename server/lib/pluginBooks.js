@@ -107,7 +107,7 @@ export async function ensureSpace(dir, bytes) {
 /** True when the server is the problem, not this book: stop the run instead of
  *  failing one book after another. */
 export const isServerProblem = (err) =>
-  err.reason === 'disk_full' || ['ENOSPC', 'memory', 'abs_down'].includes(err.code)
+  err.reason === 'disk_full' || ['ENOSPC', 'memory', 'card', 'abs_down'].includes(err.code)
 
 /** After a book failed for no clear reason: throws when AudiobookShelf itself has
  *  stopped answering, so one restart is not counted against every book. */

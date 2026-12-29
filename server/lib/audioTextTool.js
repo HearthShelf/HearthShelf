@@ -4,13 +4,16 @@
 // https://github.com/k2-fsa/sherpa-onnx) with NVIDIA's Parakeet speech model
 // (CC-BY 4.0). Both are downloaded when an admin adds the plugin, into
 // QG_DATA_DIR/audiotext-tool. The versions and checksums are pinned: to move to
-// a newer one, change them together.
+// a newer one, change them together. With a graphics card, other builds of both are
+// used (audioTextCard.js). `device` is 'cpu' or 'gpu' everywhere here.
 
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { AUDIO_TEXT_MOST_AT_ONCE } from '@hearthshelf/core'
+import { cardFiles, cardProgram } from './audioTextCard.js'
+import { ensureSpace } from './pluginBooks.js'
 import {
   dataDir,
   fetchFiles,
@@ -84,9 +87,11 @@ export const understands = (language) => MODEL.speaks.test(language.trim())
 
 export const toolDir = () => path.join(dataDir(), 'audiotext-tool')
 const programDir = () => path.join(toolDir(), `sherpa-onnx-${TOOL_VERSION}`)
+const cardDir = () => path.join(toolDir(), `card-${TOOL_VERSION}`)
 const modelFile = (name) => path.join(toolDir(), 'model', name)
 
-function wantedFiles() {
+function wantedFiles(device) {
+  if (device === 'gpu') return cardFiles(cardDir(), TOOL_VERSION, RELEASE)
   const bin = BINARIES[platformKey()]
   if (!bin) return []
   const member = ({ from, size }, executable) => ({
@@ -107,18 +112,21 @@ function wantedFiles() {
   ]
 }
 
-export const downloadSize = () => totalSize(wantedFiles())
+export const downloadSize = (device) => totalSize(wantedFiles(device))
 export const unsupportedReason = () => whyUnsupported(Object.keys(BINARIES))
-export const isInstalled = () => haveFiles(wantedFiles())
+export const isInstalled = (device) => haveFiles(wantedFiles(device))
 
 /** Download whatever is missing. `onProgress(doneBytes, totalBytes)`. */
-export async function installTool({ signal, onProgress } = {}) {
+export async function installTool(device, { signal, onProgress } = {}) {
   const why = unsupportedReason()
   if (why) throw new ToolError(why, `Audio to text cannot run on this server (${why})`)
-  await fetchFiles(wantedFiles(), { signal, onProgress })
-  const keep = path.basename(programDir())
+  await fsp.mkdir(toolDir(), { recursive: true })
+  // Unpacked, the libraries are nearly twice the size, and the largest archive is there too.
+  if (device === 'gpu') await ensureSpace(toolDir(), 6e9)
+  await fetchFiles(wantedFiles(device), { signal, onProgress })
+  const keep = [programDir(), cardDir()].map((d) => path.basename(d))
   for (const name of await fsp.readdir(toolDir())) {
-    if (name.startsWith('sherpa-onnx-') && name !== keep) {
+    if (/^(sherpa-onnx|card)-/.test(name) && !keep.includes(name)) {
       await fsp.rm(path.join(toolDir(), name), { recursive: true, force: true })
     }
   }
@@ -127,6 +135,7 @@ export async function installTool({ signal, onProgress } = {}) {
 export const removeTool = () => fsp.rm(toolDir(), { recursive: true, force: true })
 
 const MEMORY_BYTES = 1.6e9
+const CARD_MEMORY_BYTES = 2.8e9 // of the server's own, not the card's
 
 /** How many books this server can do at once: each needs its own copy of the model
  *  in memory and a few processor cores, and half of both stays free. */
@@ -140,45 +149,78 @@ export const maxAtOnce = () =>
     ),
   )
 
+/** One line of the program's output as { tokens, timestamps }. */
+export function readResult(line) {
+  // How sure it was, which we do not use, can hold "nan", which is not JSON.
+  const { tokens, timestamps } = JSON.parse(line.replace(/"ys_log_probs":\s*\[[^\]]*\]/, '"_":0'))
+  const known = tokens.map((_, i) => i).filter((i) => tokens[i] !== '<unk>')
+  return { tokens: known.map((i) => tokens[i]), timestamps: known.map((i) => timestamps[i]) }
+}
+
+const processorProgram = () => ({
+  exe: path.join(programDir(), path.basename(BINARIES[platformKey()].exe.from)),
+  libs: [programDir()],
+  model: (part) => modelFile(`${part}.int8.onnx`),
+  tokens: modelFile('tokens.txt'),
+})
+
 /** Write out each WAV file. `onResult(i, { tokens, timestamps })` is called for each,
  *  in the order given, as soon as it is done. `share` is how many of these are
- *  running at once. */
-export async function transcribe(wavs, { scratch, signal, share = 1, onResult }) {
-  const exe = path.join(programDir(), path.basename(BINARIES[platformKey()].exe.from))
+ *  running at once. Whatever goes wrong on a graphics card is a ToolError 'card'. */
+export async function transcribe(wavs, { device, scratch, signal, share = 1, onResult }) {
+  const card = device === 'gpu'
+  const { exe, libs, model, tokens } = card ? cardProgram(cardDir()) : processorProgram()
   // Half the threads: the other half of each core adds little and is left for playback.
   const threads = Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 2 / share)))
   let done = 0
   let rest = ''
   const utf8 = new StringDecoder('utf8')
-  await runProgram(
+  // Without a working card the program carries on with the processor, and a model that
+  // is far too slow there.
+  const gaveUp = new AbortController()
+  let said = ''
+  const run = runProgram(
     exe,
     [
-      `--encoder=${modelFile('encoder.int8.onnx')}`,
-      `--decoder=${modelFile('decoder.int8.onnx')}`,
-      `--joiner=${modelFile('joiner.int8.onnx')}`,
-      `--tokens=${modelFile('tokens.txt')}`,
+      `--provider=${card ? 'cuda' : 'cpu'}`,
+      `--encoder=${model('encoder')}`,
+      `--decoder=${model('decoder')}`,
+      `--joiner=${model('joiner')}`,
+      `--tokens=${tokens}`,
       '--model-type=nemo_transducer',
       // One piece in memory at a time. The plain sherpa-onnx-offline takes every file
       // at once, about 270 MB each.
       '--nj=1',
       '--batch-size=1',
-      `--num-threads=${threads}`,
+      `--num-threads=${card ? 2 : threads}`,
       ...wavs,
     ],
     {
       home: scratch,
-      needsBytes: MEMORY_BYTES,
+      needsBytes: card ? CARD_MEMORY_BYTES : MEMORY_BYTES,
       scratch,
-      signal,
-      libs: programDir(),
+      signal: signal ? AbortSignal.any([signal, gaveUp.signal]) : gaveUp.signal,
+      libs,
+      onText: (text) => {
+        if (!card || done) return
+        said = (said + text).slice(-3000)
+        const why = said.match(/Failed to enable CUDA: ([^\n]*)/)?.[1]
+        if (/fallback to cpu/i.test(said)) gaveUp.abort(new Error(why ?? 'CUDA is not available'))
+      },
       onOutput: (buf) => {
         const lines = (rest + utf8.write(buf)).split('\n')
         rest = lines.pop()
-        for (const line of lines) if (line.startsWith('{')) onResult(done++, JSON.parse(line))
+        for (const line of lines) if (line.startsWith('{')) onResult(done++, readResult(line))
       },
     },
   )
-  if (done !== wavs.length) {
-    throw new ToolError('tool_failed', `wrote out ${done} of ${wavs.length} pieces`)
+  try {
+    await run
+    if (done !== wavs.length) {
+      throw new ToolError('tool_failed', `wrote out ${done} of ${wavs.length} pieces`)
+    }
+  } catch (err) {
+    if (!card || signal?.aborted) throw err
+    throw new ToolError('card', `The graphics card could not do it: ${err.message}`)
   }
 }
