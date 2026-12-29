@@ -8,6 +8,7 @@ import path from 'node:path'
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hs-readalong-'))
 process.env.QG_DATA_DIR = dir
 const { saveReadAlong, loadReadAlong } = await import('../lib/readAlongStore.js')
+const { readAlongState } = await import('../lib/readAlongState.js')
 const { handleReadAlong } = await import('../routes/readAlong.js')
 test.after(() => fs.rm(dir, { recursive: true, force: true }))
 
@@ -37,7 +38,7 @@ async function ask(item, { status = 200, id = 'book1', ctx = {} } = {}) {
     await handleReadAlong(req, res, new URL(req.url, 'http://x'), c)
   })
   await new Promise((r) => hs.listen(0, r))
-  const r = await fetch(`http://127.0.0.1:${hs.address().port}/hs/readalong/${id}`)
+  const r = await fetch(`http://127.0.0.1:${hs.address().port}/hs/readalong${id && `/${id}`}`)
   const body = await r.json()
   abs.close()
   hs.close()
@@ -66,4 +67,10 @@ test('malformed timings are refused, damaged files ignored', async () => {
   await assert.rejects(saveReadAlong('../x', source, timings))
   await fs.writeFile(path.join(dir, 'readalong', 'book3.json'), '{"source":')
   assert.equal(await loadReadAlong('book3'), null)
+})
+test('anyone signed in can ask which books follow their audio', async () => {
+  await readAlongState.setBook('book1', { status: 'ready', title: 'A' })
+  await readAlongState.setBook('book2', { status: 'failed', title: 'B' })
+  assert.deepEqual(await ask(book(), { id: '' }), { status: 200, body: { items: ['book1'] } })
+  assert.equal((await ask(book(), { id: '', ctx: null })).status, 401)
 })

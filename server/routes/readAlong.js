@@ -1,5 +1,6 @@
 // Read with audio timings for the readers.
 //
+//   GET /hs/readalong         -> { items: [itemId] }: the books that have them
 //   GET /hs/readalong/:itemId -> { available: true, timings } or
 //                                { available: false, reason: 'none' | 'book_changed' }
 //
@@ -8,6 +9,7 @@
 import { gzip } from 'node:zlib'
 import { promisify } from 'node:util'
 import { json } from '../lib/http.js'
+import { readAlongState } from '../lib/readAlongState.js'
 import { loadReadAlong, readAlongSource, sourceMatches } from '../lib/readAlongStore.js'
 
 const gzipAsync = promisify(gzip)
@@ -29,6 +31,14 @@ async function sendTimings(req, res, body) {
 }
 
 export async function handleReadAlong(req, res, url, ctx) {
+  if (/^\/hs\/readalong\/?$/.test(url.pathname)) {
+    if (req.method !== 'GET') return (json(res, 405, { error: 'method_not_allowed' }), true)
+    if (!ctx?.absToken) return (json(res, 401, { error: 'unauthorized' }), true)
+    // Only ids, which say nothing about a book the caller may not see.
+    const { books } = await readAlongState.get()
+    const items = Object.keys(books).filter((id) => books[id].status === 'ready')
+    return (json(res, 200, { items }), true)
+  }
   const m = url.pathname.match(/^\/hs\/readalong\/([^/]+)\/?$/)
   if (!m) return false
   if (req.method !== 'GET') return (json(res, 405, { error: 'method_not_allowed' }), true)

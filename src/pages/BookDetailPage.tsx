@@ -20,6 +20,8 @@ import type { ABSLibraryItemDetail } from '@/api/types'
 import { Cover, tintFor } from '@/components/common/Cover'
 import { Avatar } from '@/components/common/Avatar'
 import { ImageZoomViewer } from '@/components/common/ImageZoomViewer'
+import { useReadAlongBooks } from '@/hooks/useReadAlongBooks'
+import { READ_ALONG_GOLD } from '@hearthshelf/core'
 import { Icon } from '@/components/common/Icon'
 import { Stars } from '@/components/common/Stars'
 import { StarRating } from '@/components/common/StarRating'
@@ -89,6 +91,7 @@ function externalLinks(
 const bookPath = (id: string) => `/book/${id}`
 
 export function BookDetailPage() {
+  const readAlongBooks = useReadAlongBooks()
   const { itemId } = useParams()
   const navigate = useNavigate()
   const redirecting = useKeeperRedirect(itemId, bookPath)
@@ -189,6 +192,7 @@ export function BookDetailPage() {
   // flat `ebookFormat` string used on minified list items.
   const hasEbook = !!data.media.ebookFile || !!data.media.ebookFormat
   const ebookOnly = hasEbook && tracks.length === 0
+  const followsAudio = readAlongBooks.has(data.id)
 
   const progress = progressById.get(data.id)
   const pct = progress?.progress ?? 0
@@ -425,8 +429,24 @@ export function BookDetailPage() {
               </button>
             )}
             {hasEbook && !ebookOnly && (
-              <button className="pill" onClick={() => navigate(`/reader/${data.id}`)}>
-                <Icon name="menu_book" /> Read
+              <button
+                className="pill"
+                title={
+                  followsAudio
+                    ? 'The page follows the audio as you listen'
+                    : 'Read the ebook. This one does not follow the audio'
+                }
+                onClick={() => navigate(`/reader/${data.id}`)}
+              >
+                {followsAudio ? (
+                  <>
+                    <Icon name="auto_stories" fill style={{ color: READ_ALONG_GOLD }} /> Read along
+                  </>
+                ) : (
+                  <>
+                    <Icon name="menu_book" /> Read
+                  </>
+                )}
               </button>
             )}
             {isAdmin && !hasEbook && tracks.length > 0 && (

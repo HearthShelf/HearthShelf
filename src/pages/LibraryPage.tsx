@@ -32,6 +32,8 @@ import { AddToListModal } from '@/components/library/AddToListModal'
 import { PodcastsGrid } from '@/pages/PodcastsGrid'
 import { Cover, tintFor } from '@/components/common/Cover'
 import { Dropdown, MItem } from '@/components/common/Dropdown'
+import { useReadAlongBooks } from '@/hooks/useReadAlongBooks'
+import { READ_ALONG_GOLD } from '@hearthshelf/core'
 import { Icon } from '@/components/common/Icon'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ErrorState } from '@/components/common/ErrorState'
@@ -88,6 +90,7 @@ function initialsOf(name: string): string {
 }
 
 export function LibraryPage() {
+  const followsAudio = useReadAlongBooks()
   // /library/series and /library/<libraryId>/series: a tab name in the first
   // slot is the tab, not a library (library ids are UUIDs).
   const { libraryId: firstSegment, tab: secondSegment } = useParams()
@@ -750,7 +753,13 @@ export function LibraryPage() {
                         <div className="ll-title">
                           {m.title}
                           {ebookFormatOf(b) && (
-                            <span className="ll-ebook" title={`${ebookFormatOf(b)} ebook`}>
+                            <span
+                              className="ll-ebook"
+                              title={`${ebookFormatOf(b)} ebook${followsAudio.has(b.id) ? ' that follows the audio' : ''}`}
+                              style={
+                                followsAudio.has(b.id) ? { color: READ_ALONG_GOLD } : undefined
+                              }
+                            >
                               <Icon name="auto_stories" fill />
                               {ebookFormatOf(b)}
                             </span>

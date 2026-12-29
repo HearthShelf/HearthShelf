@@ -60,7 +60,9 @@ deletes its working files:
 
 `server/lib/readAlongConvert.js` turns the result into character ranges of the
 original ebook, saved by `server/lib/readAlongStore.js` and served to the readers at
-`/hs/readalong/:itemId`. Library files are never changed. If fewer than half the
+`/hs/readalong/:itemId`. `GET /hs/readalong` lists the books that have them, which the apps mark
+with a gold book. While listening, the page opens beside the player on a computer and in
+place of the cover on a phone. Library files are never changed. If fewer than half the
 sentences are heard, the book is reported as "not the same text" instead of being
 highlighted wrongly.
 

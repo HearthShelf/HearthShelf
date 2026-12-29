@@ -35,12 +35,20 @@ interface ReaderPageProps {
   // params + full-screen layout when omitted.
   itemId?: string
   inline?: boolean
+  // With `inline`: only the text, for the space the cover takes in the phone
+  // player. Its two buttons are full screen and back to the cover.
+  textOnly?: boolean
   onClose?: () => void
 }
 
 const readerPath = (id: string) => `/reader/${id}`
 
-export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPageProps = {}) {
+export function ReaderPage({
+  itemId: itemIdProp,
+  inline,
+  textOnly,
+  onClose,
+}: ReaderPageProps = {}) {
   const params = useParams()
   const itemId = itemIdProp ?? params.itemId
   const navigate = useNavigate()
@@ -270,75 +278,86 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
 
   return (
     <div className={'reader fade-in' + (inline ? ' inline' : '')} style={rootStyle}>
-      <div className="reader-top">
-        <button
-          className="rd-btn rd-icon"
-          onClick={back}
-          title={inline ? 'Close read-along' : 'Close reader'}
-        >
-          <Icon name={inline ? 'close' : 'arrow_back'} />
-        </button>
-        <div className="rt-title">
-          <div className="rt-k">
-            {inline ? 'Read along' : 'Reading'}
-            {author ? ` · ${author}` : ''}
-          </div>
-          <div className="rt-t">{title}</div>
-        </div>
-        <div className="rt-spacer" />
-
-        {/* In the inline player panel the player itself owns audio controls,
-            so the reader hides its own audio-jump / open-player chrome. */}
-        {!inline && audioOn ? (
-          <>
-            {audioDuration > 0 && (
-              <button
-                className="rd-btn rd-icon"
-                onClick={readAlong.active ? readAlong.follow : jumpToAudioSpot}
-                title="Jump to where the audio is"
-              >
-                <Icon name="my_location" />
-              </button>
-            )}
-            <button
-              className="rd-btn rd-icon"
-              onClick={() => navigate('/player')}
-              title={isPlaying ? 'Listening - open the player' : 'Open the player'}
-            >
-              <Icon name={isPlaying ? 'graphic_eq' : 'headphones'} fill={isPlaying} />
-            </button>
-          </>
-        ) : !inline && hasAudio ? (
+      {!textOnly && (
+        <div className="reader-top">
           <button
             className="rd-btn rd-icon"
-            onClick={() => void playItem(itemId)}
-            title="Switch to listening"
+            onClick={back}
+            title={inline ? 'Close read-along' : 'Close reader'}
           >
-            <Icon name="headphones" />
+            <Icon name={inline ? 'close' : 'arrow_back'} />
           </button>
-        ) : null}
+          <div className="rt-title">
+            <div className="rt-k">
+              {inline ? 'Read along' : 'Reading'}
+              {author ? ` · ${author}` : ''}
+            </div>
+            <div className="rt-t">{title}</div>
+          </div>
+          <div className="rt-spacer" />
 
-        <button
-          className={'rd-btn rd-icon' + (panel === 'chapters' ? ' on' : '')}
-          onClick={() => setPanel((p) => (p === 'chapters' ? null : 'chapters'))}
-          title="Chapters"
-          disabled={toc.length === 0}
-        >
-          <Icon name="list" />
-        </button>
-        <button
-          className={'rd-btn rd-aa' + (panel === 'settings' ? ' on' : '')}
-          onClick={() => setPanel((p) => (p === 'settings' ? null : 'settings'))}
-          title="Display settings"
-        >
-          <b className="rd-aa-l">A</b>
-          <b className="rd-aa-s">a</b>
-        </button>
+          {/* In the inline player panel the player itself owns audio controls,
+            so the reader hides its own audio-jump / open-player chrome. */}
+          {!inline && audioOn ? (
+            <>
+              {audioDuration > 0 && (
+                <button
+                  className="rd-btn rd-icon"
+                  onClick={readAlong.active ? readAlong.follow : jumpToAudioSpot}
+                  title="Jump to where the audio is"
+                >
+                  <Icon name="my_location" />
+                </button>
+              )}
+              <button
+                className="rd-btn rd-icon"
+                onClick={() => navigate('/player')}
+                title={isPlaying ? 'Listening - open the player' : 'Open the player'}
+              >
+                <Icon name={isPlaying ? 'graphic_eq' : 'headphones'} fill={isPlaying} />
+              </button>
+            </>
+          ) : !inline && hasAudio ? (
+            <button
+              className="rd-btn rd-icon"
+              onClick={() => void playItem(itemId)}
+              title="Switch to listening"
+            >
+              <Icon name="headphones" />
+            </button>
+          ) : null}
 
-        <div className="rd-rail">
-          <i style={{ width: Math.round(progress * 100) + '%' }} />
+          {inline && (
+            <button
+              className="rd-btn rd-icon"
+              onClick={() => navigate(`/reader/${itemId}`)}
+              title="Open full screen"
+            >
+              <Icon name="open_in_full" />
+            </button>
+          )}
+          <button
+            className={'rd-btn rd-icon' + (panel === 'chapters' ? ' on' : '')}
+            onClick={() => setPanel((p) => (p === 'chapters' ? null : 'chapters'))}
+            title="Chapters"
+            disabled={toc.length === 0}
+          >
+            <Icon name="list" />
+          </button>
+          <button
+            className={'rd-btn rd-aa' + (panel === 'settings' ? ' on' : '')}
+            onClick={() => setPanel((p) => (p === 'settings' ? null : 'settings'))}
+            title="Display settings"
+          >
+            <b className="rd-aa-l">A</b>
+            <b className="rd-aa-s">a</b>
+          </button>
+
+          <div className="rd-rail">
+            <i style={{ width: Math.round(progress * 100) + '%' }} />
+          </div>
         </div>
-      </div>
+      )}
 
       {panel === 'settings' && (
         <ReaderSettingsPanel prefs={prefs} setPref={setPref} onClose={() => setPanel(null)} />
@@ -375,6 +394,29 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
         )}
         <div ref={viewerRef} className="reader-viewer" />
         <div className="reader-dim" style={{ opacity: dim }} />
+        {textOnly && (
+          <div className="absolute top-2 right-2 z-10 flex gap-2">
+            {[
+              {
+                icon: 'open_in_full',
+                title: 'Open full screen',
+                on: () => navigate(`/reader/${itemId}`),
+              },
+              { icon: 'image', title: 'Show the cover', on: back },
+            ].map((b) => (
+              <button
+                key={b.icon}
+                type="button"
+                className="rd-btn rd-icon"
+                style={{ background: theme.surface, borderColor: theme.line, opacity: 0.9 }}
+                onClick={b.on}
+                title={b.title}
+              >
+                <Icon name={b.icon} />
+              </button>
+            ))}
+          </div>
+        )}
         {readAlong.active && !readAlong.following && (
           <button
             type="button"
@@ -387,17 +429,19 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
         )}
       </div>
 
-      <div className="rd-pagebar">
-        <button className="rd-pg" onClick={prev} title="Previous">
-          <Icon name="chevron_left" />
-        </button>
-        <span className="rd-pgnum">
-          {Math.round(progress * 100)}%{chapterLabel ? ` · ${chapterLabel}` : ''}
-        </span>
-        <button className="rd-pg" onClick={next} title="Next">
-          <Icon name="chevron_right" />
-        </button>
-      </div>
+      {!textOnly && (
+        <div className="rd-pagebar">
+          <button className="rd-pg" onClick={prev} title="Previous">
+            <Icon name="chevron_left" />
+          </button>
+          <span className="rd-pgnum">
+            {Math.round(progress * 100)}%{chapterLabel ? ` · ${chapterLabel}` : ''}
+          </span>
+          <button className="rd-pg" onClick={next} title="Next">
+            <Icon name="chevron_right" />
+          </button>
+        </div>
+      )}
 
       {!isPaged && <span className="rd-scroll-hint" aria-hidden="true" />}
     </div>

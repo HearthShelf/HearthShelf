@@ -57,7 +57,8 @@ export function AppShell() {
         </div>
         {isMobile && !immersive && <MobileNav />}
       </div>
-      {!hideMiniPlayer && <PlayerBar />}
+      {/* The reader has no audio controls of its own, so it always gets the bar. */}
+      {(!hideMiniPlayer || isReaderRoute) && <PlayerBar />}
       <AudioEngine />
       <UndoJumpToast />
       <NotePopWatcher />
