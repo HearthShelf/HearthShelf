@@ -95,13 +95,17 @@ export async function audioTextDetails() {
   }
 }
 
+const named = ({ id, title }) => ({ id, title })
+const underWay = () => [...active.values()].map(({ book }) => named(book))
+
 // --- one book -----------------------------------------------------------------
 
-async function listen({ tracks, work, key, book, signal, share, onProgress }) {
+async function listen({ tracks, work, key, book, signal, share, onStart, onProgress }) {
   const dir = path.join(work, 'pieces')
   await fs.mkdir(dir, { recursive: true })
   const at = (await loadPartial(book.id, key)) ?? { words: [], track: 0, bytes: 0, sec: 0 }
   onProgress(at.sec, 0)
+  onStart(at.sec)
   let savedAt = Date.now()
   let saving = Promise.resolve()
   const save = () => (saving = saving.then(() => savePartial(book.id, key, at)).catch(() => {}))
@@ -160,7 +164,7 @@ async function listen({ tracks, work, key, book, signal, share, onProgress }) {
 const readItem = (id, token, signal) =>
   absGet(token, `/api/items/${encodeURIComponent(id)}?expanded=1`, signal)
 
-async function processBook({ book, token, signal, share, step, onAudio }) {
+async function processBook({ book, token, signal, share, step, onStart, onAudio }) {
   const item = await readItem(book.id, token, signal)
   if (item.media?.ebookFile) return null
   if (item.isFile) {
@@ -185,6 +189,7 @@ async function processBook({ book, token, signal, share, step, onAudio }) {
       book,
       signal,
       share,
+      onStart: (sec) => onStart(Math.floor((sec / durationSec) * 100)),
       onProgress: (sec, added) => {
         step('listening', Math.min(99, Math.floor((sec / durationSec) * 100)))
         onAudio(added)
@@ -228,6 +233,7 @@ async function replaceWhereReal({ audiobooks, token, signal, logger }) {
       const result = await replaceOurs(b.id, { token, signal, writtenSha: prev.sha256 })
       if (result) {
         swapped++
+        await audioTextState.note({ ...named(b), what: 'replaced' })
         logger.info(
           result === 'replaced'
             ? `${b.title}: the real ebook is here, so ours was deleted`
@@ -261,6 +267,7 @@ export async function runAudioText(logger, signal = new AbortController().signal
     const entry = { book, step: 'preparing', percent: null, controller }
     const startedAt = Date.now()
     active.set(book.id, entry)
+    void audioTextState.setUnderWay(underWay())
     timed.since ||= startedAt
     entry.promise = processBook({
       book,
@@ -268,6 +275,8 @@ export async function runAudioText(logger, signal = new AbortController().signal
       signal: AbortSignal.any([signal, controller.signal]),
       share: () => active.size,
       step: (name, percent = null) => Object.assign(entry, { step: name, percent }),
+      onStart: (percent) =>
+        logger.info(`${book.title}: ${percent ? `going on from ${percent}%` : 'started'}`),
       onAudio: (sec) => (timed.audioSec += sec),
     })
       .then(async (done) => {
@@ -279,7 +288,9 @@ export async function runAudioText(logger, signal = new AbortController().signal
         )
         if (!done) return
         ready++
-        const minutes = ((Date.now() - startedAt) / 60000).toFixed(1)
+        const spent = (Date.now() - startedAt) / 60000
+        const minutes = spent.toFixed(1)
+        await audioTextState.note({ ...named(book), what: 'ready', minutes: spent })
         logger.info(`${book.title}: ${done.words} words written (${minutes} min)`)
       })
       .catch(async (err) => {
@@ -297,6 +308,7 @@ export async function runAudioText(logger, signal = new AbortController().signal
         tried.add(book.id)
         const detail = String(err.message).slice(0, 600)
         logger.warn(`${book.title}: ${detail}`)
+        await audioTextState.note({ ...named(book), what: 'failed', reason })
         const { books } = await audioTextState.get()
         await audioTextState.setBook(book.id, {
           status: 'failed',
@@ -310,6 +322,7 @@ export async function runAudioText(logger, signal = new AbortController().signal
       .catch((err) => (stopWith ??= err))
       .finally(() => {
         active.delete(book.id)
+        void audioTextState.setUnderWay(underWay())
         if (!active.size) {
           timed.ms += Date.now() - timed.since
           timed.since = 0
@@ -336,6 +349,7 @@ export async function runAudioText(logger, signal = new AbortController().signal
     }
     phase = 'checking'
     await fs.rm(workRoot(), { recursive: true, force: true })
+    await audioTextState.noteInterrupted()
     let checkedAt = 0
     let library = null
     let token = null
@@ -385,6 +399,11 @@ export async function runAudioText(logger, signal = new AbortController().signal
         if (!ids.has(id) && !entry.controller.signal.aborted) {
           logger.info(`${entry.book.title}: paused at ${entry.percent ?? 0}%`)
           entry.controller.abort(PAUSED)
+          await audioTextState.note({
+            ...named(entry.book),
+            what: 'paused',
+            percent: entry.percent ?? 0,
+          })
         }
       }
       for (const book of turn) {

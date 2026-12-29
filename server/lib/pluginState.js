@@ -4,6 +4,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
+const HISTORY_LENGTH = 300
+
 export function pluginState(dir) {
   const file = () => path.join(dir(), '.state.json')
   let loaded = null // { path, state }: this process is the only writer
@@ -35,8 +37,45 @@ export function pluginState(dir) {
     return writing
   }
 
+  /** Add to what the plugin did, newest first. The oldest are forgotten. */
+  async function note(event) {
+    const { data } = await get()
+    data.history = [{ at: Date.now(), ...event }, ...(data.history ?? [])].slice(0, HISTORY_LENGTH)
+    await save()
+  }
+
   return {
     get,
+    note,
+
+    /** Remember the books under way, so a restart can be told from never started. */
+    async setUnderWay(books) {
+      ;(await get()).data.underWay = books
+      await save()
+    },
+
+    /** At the start of a run: anything still under way was cut off by a restart. */
+    async noteInterrupted(percentOf = async () => undefined) {
+      const { data } = await get()
+      for (const { id, title } of data.underWay ?? []) {
+        await note({ id, title, what: 'interrupted', percent: await percentOf(id) })
+      }
+      if (data.underWay?.length) {
+        data.underWay = []
+        await save()
+      }
+    },
+
+    /** Everything there is to tell. Books done before there was a history come last. */
+    async history() {
+      const { books, data } = await get()
+      const events = data.history ?? []
+      const told = new Set(events.map((e) => e.id))
+      const earlier = Object.entries(books)
+        .filter(([id, b]) => !told.has(id) && ['ready', 'failed'].includes(b.status))
+        .map(([id, b]) => ({ at: null, id, title: b.title, what: b.status, reason: b.reason }))
+      return [...events, ...earlier]
+    },
 
     async setEnabled(enabled) {
       ;(await get()).enabled = enabled

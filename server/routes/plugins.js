@@ -6,6 +6,7 @@
 //   POST /hs/plugins/:id/add                  -> turn on and start
 //   POST /hs/plugins/:id/retry                -> try the books that failed again
 //   POST /hs/plugins/:id/remove               -> stop and delete the program
+//   GET  /hs/plugins/:id/history              -> { events }: what it did, newest first
 //   POST /hs/plugins/:id/settings             -> change some of its settings (JSON)
 //   POST /hs/plugins/audio-text/convert-all   -> do every book there is now, once
 //   POST /hs/plugins/audio-text/stop-all      -> stop doing that
@@ -181,6 +182,9 @@ export async function handlePlugins(req, res, url, ctx) {
   }
 
   const plugin = PLUGINS.find((x) => x.id === id)
+  if (plugin && action === 'history' && itemId === undefined && req.method === 'GET') {
+    return (json(res, 200, { events: await plugin.state.history() }), true)
+  }
   if (!plugin || itemId !== undefined || req.method !== 'POST') {
     return (json(res, 404, { error: 'not_found' }), true)
   }

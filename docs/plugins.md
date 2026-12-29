@@ -31,6 +31,8 @@ the audiobook, and Read with audio treats it like any other ebook.
   core): every book, ones listened to in the last 30 days, ones added from now on, and
   set hours by the server's clock. Outside those hours the job stops and a timer starts
   it again (`startIn` in `server/lib/pluginState.js`).
+- What a plugin did to each book, and when, is its **History** (`note` in
+  `pluginState.js`, the last 300 events). A book cut off by a restart is told too.
 - Only English for now.
 
 API: `/hs/plugins` (admin only), see `server/routes/plugins.js`. To add a plugin:

@@ -203,6 +203,7 @@ export async function runReadAlongSync(logger, signal = new AbortController().si
     }
 
     live = { phase: 'checking' }
+    await readAlongState.noteInterrupted()
     let token = null
     let library = null
     const tried = new Set()
@@ -232,6 +233,8 @@ export async function runReadAlongSync(logger, signal = new AbortController().si
       done++
       const prev = state.books[candidate.id]
       const startedAt = Date.now()
+      const { id, title } = candidate
+      await readAlongState.setUnderWay([{ id, title }])
       const result = await processBook({
         candidate,
         prev,
@@ -252,13 +255,22 @@ export async function runReadAlongSync(logger, signal = new AbortController().si
         logger.warn(`${candidate.title}: ${err.message}`)
         return undefined // could not even look at it; leave it for the next run
       })
+      await readAlongState.setUnderWay([])
       if (result === undefined) continue
       await readAlongState.setBook(
         candidate.id,
         result && { ...result, title: candidate.title, updatedAt: candidate.updatedAt },
       )
       if (!result || result === prev) continue
-      const minutes = ((Date.now() - startedAt) / 60000).toFixed(1)
+      const spent = (Date.now() - startedAt) / 60000
+      const minutes = spent.toFixed(1)
+      await readAlongState.note({
+        id,
+        title,
+        what: result.status,
+        minutes: spent,
+        reason: result.reason,
+      })
       if (result.status === 'ready') {
         ready++
         logger.info(
@@ -271,5 +283,6 @@ export async function runReadAlongSync(logger, signal = new AbortController().si
     }
   } finally {
     live = null
+    await readAlongState.setUnderWay([])
   }
 }

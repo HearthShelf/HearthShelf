@@ -18,6 +18,7 @@ import { formatTimestamp } from '@/lib/format'
 import { Modal } from '@/components/common/Modal'
 import { SuggestChips } from '@/components/common/SuggestChips'
 import { SeriesEditor } from '@/components/library/SeriesEditor'
+import { ItemEbookFiles } from '@/components/library/ItemEbookFiles'
 import { Icon } from '@/components/common/Icon'
 import { ItemMatchTab } from '@/components/library/ItemMatchTab'
 import { ItemCoverTab } from '@/components/library/ItemCoverTab'
@@ -176,10 +177,18 @@ export function ItemEditModal({ item, onClose, onRemoved }: ItemEditModalProps) 
           />
         )}
         {tab === 'Files' && (
-          <FilesTab
-            item={item}
-            onDeleted={() => qc.invalidateQueries({ queryKey: libraryKeys.item(item.id) })}
-          />
+          <>
+            {hasAudio && (
+              <FilesTab
+                item={item}
+                onDeleted={() => qc.invalidateQueries({ queryKey: libraryKeys.item(item.id) })}
+              />
+            )}
+            <ItemEbookFiles
+              item={item}
+              onChanged={() => qc.invalidateQueries({ queryKey: libraryKeys.item(item.id) })}
+            />
+          </>
         )}
         {tab === 'Tools' && (
           <ToolsTab

@@ -16,7 +16,7 @@ const { pickBooks, pickNow } = await import('../lib/audioTextPick.js')
 const { audioTextState, changeSettings, settingsOf } = await import('../lib/audioTextState.js')
 const { loadPartial, savePartial } = await import('../lib/audioTextPartial.js')
 const { replaceOurs, sha256 } = await import('../lib/audioTextReplace.js')
-const { AUDIO_TEXT_DEFAULTS } = await import('@hearthshelf/core')
+const { AUDIO_TEXT_DEFAULTS, pluginEventText } = await import('@hearthshelf/core')
 const { handlePlugins } = await import('../routes/plugins.js')
 const { readBody } = await import('../lib/readAlongConvert.js')
 const { closeDb } = await import('../db.js')
@@ -298,6 +298,8 @@ test('only an admin can use plugins, and a book cannot be asked for before addin
   assert.equal(await ask(user, 'POST', '/hs/plugins/audio-text/settings'), 403)
   assert.equal(await ask(admin, 'POST', '/hs/plugins/read-along/convert-all'), 404)
   assert.equal(await ask(admin, 'POST', '/hs/plugins/nope/add'), 404)
+  assert.equal(await ask(admin, 'GET', '/hs/plugins/read-along/history'), 200)
+  assert.equal(await ask(user, 'GET', '/hs/plugins/read-along/history'), 403)
 })
 
 test('a program is not started when there is too little memory for it', async () => {
@@ -306,4 +308,22 @@ test('a program is not started when there is too little memory for it', async ()
     { code: 'memory' },
   )
   await runProgram(process.execPath, ['-e', '0'], { home: dir, scratch: dir, needsBytes: 1 })
+})
+
+test('the history tells what happened, a restart included', async () => {
+  await audioTextState.setBook('h1', { status: 'ready', title: 'Before' })
+  await audioTextState.setUnderWay([{ id: 'h2', title: 'Cut off' }])
+  await audioTextState.noteInterrupted()
+  await audioTextState.noteInterrupted()
+  await audioTextState.note({ id: 'h2', title: 'Cut off', what: 'ready', minutes: 95 })
+  const events = await audioTextState.history()
+  assert.deepEqual(
+    events.map((e) => [e.id, e.what, e.at === null]),
+    [
+      ['h2', 'ready', false],
+      ['h2', 'interrupted', false],
+      ['h1', 'ready', true],
+    ],
+  )
+  assert.equal(pluginEventText('audio-text', events[0]), 'Ebook written in 1.6 hours')
 })

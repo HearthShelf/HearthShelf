@@ -17,6 +17,7 @@ import { pluginAction, pluginsKey } from '@/api/plugins'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Icon } from '@/components/common/Icon'
 import { AudioTextControls } from '@/pages/config/AudioTextControls'
+import { PluginHistory } from '@/pages/config/PluginHistory'
 import { ReadAlongControls } from '@/pages/config/ReadAlongControls'
 
 function Bar({ label, percent }: { label: string; percent: number }) {
@@ -172,6 +173,8 @@ export function PluginCard({ plugin }: { plugin: HSPluginStatus }) {
           )}
         </>
       )}
+
+      {(plugin.audioText || plugin.readAlong) && <PluginHistory id={plugin.id} />}
 
       <p className="job-desc" style={{ marginTop: 'var(--s4)', fontSize: 12 }}>
         Uses{' '}

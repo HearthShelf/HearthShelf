@@ -3,6 +3,7 @@
 import type {
   HSAudioTextSettings,
   HSPluginAction,
+  HSPluginHistory,
   HSPluginId,
   HSPluginsResponse,
   HSPluginStatus,
@@ -13,6 +14,8 @@ import { useAuthStore } from '@/store/authStore'
 
 export const pluginsKey = ['plugins'] as const
 export const writtenBookKey = (itemId: string) => ['plugins', 'audio-text', itemId] as const
+
+export const pluginHistoryKey = (id: HSPluginId) => ['plugins', id, 'history'] as const
 
 async function request<T>(
   path: string,
@@ -42,6 +45,9 @@ export const savePluginSettings = (
 
 export const convertAllBooks = (action: 'convert-all' | 'stop-all') =>
   request<HSPluginStatus>(`/audio-text/${action}`, 'POST')
+
+export const getPluginHistory = (id: HSPluginId) =>
+  request<HSPluginHistory>(`/${id}/history`).then((r) => r.events)
 
 const bookPath = (itemId: string) => `/audio-text/books/${encodeURIComponent(itemId)}`
 export const getWrittenBook = (itemId: string) => request<HSWrittenBookStatus>(bookPath(itemId))
