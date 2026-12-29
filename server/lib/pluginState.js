@@ -1,4 +1,4 @@
-// Whether a plugin has been added, and what happened to each book it worked on.
+// Whether a plugin has been added, its settings, and what happened to each book.
 // One small JSON file, .state.json, in the folder the plugin keeps its results in.
 
 import fs from 'node:fs/promises'
@@ -11,10 +11,10 @@ export function pluginState(dir) {
 
   async function get() {
     if (loaded?.path === file()) return loaded.state
-    let state = { enabled: false, books: {} }
+    let state = { enabled: false, books: {}, data: {} }
     try {
       const raw = JSON.parse(await fs.readFile(file(), 'utf8'))
-      state = { enabled: raw.enabled === true, books: raw.books ?? {} }
+      state = { enabled: raw.enabled === true, books: raw.books ?? {}, data: raw.data ?? {} }
     } catch {
       // First use, or a damaged file: start clean and let the next run rebuild it.
     }
@@ -43,6 +43,12 @@ export function pluginState(dir) {
       await save()
     },
 
+    /** Settings and anything else a plugin keeps about itself. */
+    async setData(patch) {
+      Object.assign((await get()).data, patch)
+      await save()
+    },
+
     /**
      * One book's outcome: { status: 'ready' | 'failed' | 'asked', title, reason?,
      * detail?, attempts?, ... }. Null forgets the book.
@@ -63,4 +69,52 @@ export function pluginState(dir) {
       await save()
     },
   }
+}
+
+/** The time on this server, "HH:MM". */
+export const clockNow = (d = new Date()) =>
+  `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+
+/**
+ * A plugin's settings, kept in its state's `data` with futureSince: when "new books"
+ * was turned on. `apply(current, patch)` is the plugin's own, from core.
+ */
+export function pluginSettings(state, defaults, apply) {
+  // Ones added in a later version get their default.
+  const of = (saved) => apply(defaults, saved.data.settings)
+  return {
+    of,
+    /** Returns { before, settings }. */
+    async change(patch, now = Date.now()) {
+      const before = of(await state.get())
+      const settings = apply(before, patch)
+      const turnedOn = settings.future && !before.future
+      await state.setData({ settings, ...(turnedOn ? { futureSince: now } : {}) })
+      return { before, settings }
+    },
+  }
+}
+
+/** Whether the settings cover this book, apart from anything it needs of its own. */
+export const isChosen = (book, settings, data, recentIds) =>
+  settings.all ||
+  (settings.listening && recentIds.has(book.id)) ||
+  (settings.future && book.addedAt >= (data.futureSince ?? Infinity))
+
+const timers = new Map() // plugin id -> the timer that starts it when its hours begin
+
+/** Start a plugin's job in `minutes`, or with 0 forget about it. */
+export function startIn(id, minutes) {
+  clearTimeout(timers.get(id))
+  timers.delete(id)
+  if (!minutes) return
+  const timer = setTimeout(
+    async () => {
+      const { runJob } = await import('../jobs/runner.js')
+      void runJob(id, { trigger: 'schedule' }).catch(() => {})
+    },
+    minutes * 60 * 1000,
+  )
+  timer.unref?.()
+  timers.set(id, timer)
 }

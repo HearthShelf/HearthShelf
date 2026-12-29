@@ -143,12 +143,13 @@ export async function installTool({ signal, onProgress = () => {} } = {}) {
 export const removeTool = () => fsp.rm(toolDir(), { recursive: true, force: true })
 
 /** Run the program once. `onPercent` receives its progress, 0 to 100. */
-export const runTool = (args, { scratch, signal, onPercent } = {}) =>
+export const runTool = (args, { scratch, signal, processor, onPercent } = {}) =>
   runProgram(wantedFiles()[0].dest, args, {
     home: homeDir(),
     scratch,
     needsBytes: 1.2e9,
     signal,
+    processor,
     env: {
       XDG_DATA_HOME: path.join(homeDir(), 'data'),
       STORYTELLER_SCRATCH_DIR: scratch,

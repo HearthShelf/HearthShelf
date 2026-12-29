@@ -49,9 +49,11 @@ function wav(pcm) {
   return Buffer.concat([h, pcm])
 }
 
-/** Yield { file, startSec } for each piece of one audio file, written into `dir`.
- *  `startSec` counts from the start of that file. */
-export async function* pieces(audioFile, dir, prefix, signal) {
+/** Yield { file, startSec, endBytes, endSec } for each piece of one audio file,
+ *  written into `dir`. Times count from the start of that file. `fromBytes` skips
+ *  what an earlier run already did: that part is still decoded, which takes seconds,
+ *  because jumping into an MP3 can land in the wrong place. */
+export async function* pieces(audioFile, dir, prefix, { signal, fromBytes = 0 } = {}) {
   const child = spawn(
     process.env.HS_FFMPEG_PATH || 'ffmpeg',
     // prettier-ignore
@@ -69,19 +71,23 @@ export async function* pieces(audioFile, dir, prefix, signal) {
   })
 
   let n = 0
-  let doneBytes = 0
+  let doneBytes = fromBytes
+  let toSkip = fromBytes
   const write = async (pcm) => {
     const file = path.join(dir, `${prefix}-${String(++n).padStart(5, '0')}.wav`)
     await fs.writeFile(file, wav(pcm))
     const piece = { file, startSec: doneBytes / BYTES_PER_SEC }
     doneBytes += pcm.length
-    return piece
+    return { ...piece, endBytes: doneBytes, endSec: doneBytes / BYTES_PER_SEC }
   }
 
   const waiting = []
   let size = 0
   try {
-    for await (const buf of child.stdout) {
+    for await (const chunk of child.stdout) {
+      const buf = toSkip ? chunk.subarray(toSkip) : chunk
+      toSkip -= chunk.length - buf.length
+      if (!buf.length) continue
       waiting.push(buf)
       size += buf.length
       if (size < MAX_SEC * BYTES_PER_SEC) continue

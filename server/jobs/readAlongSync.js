@@ -10,7 +10,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { getAdminCredential } from '../lib/duplicateCleanup.js'
-import { getInProgressItemIds } from '../lib/absdb.js'
 import { convertTimings, epubLanguage } from '../lib/readAlongConvert.js'
 import {
   readAlongSource,
@@ -18,7 +17,9 @@ import {
   saveReadAlong,
   sourceMatches,
 } from '../lib/readAlongStore.js'
-import { readAlongState } from '../lib/readAlongState.js'
+import { minutesUntilOpen, withinHours } from '@hearthshelf/core'
+import { clockNow, isChosen, startIn } from '../lib/pluginState.js'
+import { readAlongSettings, readAlongState } from '../lib/readAlongState.js'
 import {
   ABS_URL,
   absGet,
@@ -26,8 +27,11 @@ import {
   ensureSpace,
   gatherAudio,
   isServerProblem,
-  listAudiobooks,
+  lastLook,
+  LIBRARY_MS,
+  lookAtLibrary,
   MAX_ATTEMPTS,
+  totals,
 } from '../lib/pluginBooks.js'
 import { downloadTo } from '../lib/pluginTool.js'
 import {
@@ -58,7 +62,35 @@ export function needsWork(candidate, prev) {
   return prev.status === 'failed' && prev.retry === true && prev.attempts < MAX_ATTEMPTS
 }
 
-async function processBook({ candidate, prev, token, signal, step }) {
+/**
+ * The books to do, in order: ones being listened to first. A book that was done
+ * before and has changed is kept up to date whatever the settings say.
+ */
+export function pickReadAlong({ audiobooks, recent }, { books, data }, settings) {
+  const listening = new Set(recent)
+  return audiobooks
+    .filter(
+      (b) =>
+        b.ebookFormat === 'epub' &&
+        (books[b.id]?.status === 'ready' || isChosen(b, settings, data, listening)) &&
+        needsWork(b, books[b.id]),
+    )
+    .sort((a, b) => listening.has(b.id) - listening.has(a.id))
+}
+
+/** Everything about this plugin the shared status does not cover. */
+export async function readAlongDetails() {
+  const state = await readAlongState.get()
+  const settings = readAlongSettings.of(state)
+  const library = state.enabled ? lastLook() : null
+  return {
+    settings,
+    waiting: library && totals(pickReadAlong(library, state, settings)),
+    serverTime: clockNow(),
+  }
+}
+
+async function processBook({ candidate, prev, token, signal, processor, step }) {
   const item = await absGet(
     token,
     `/api/items/${encodeURIComponent(candidate.id)}?expanded=1`,
@@ -79,7 +111,7 @@ async function processBook({ candidate, prev, token, signal, step }) {
   try {
     await ensureSpace(work, (source.durationSec / 3600) * WORK_BYTES_PER_HOUR)
     const at = (name) => path.join(work, name)
-    const tool = (args, onPercent) => runTool(args, { scratch: work, signal, onPercent })
+    const tool = (args, onPercent) => runTool(args, { scratch: work, signal, processor, onPercent })
 
     step('preparing')
     await downloadTo(
@@ -157,8 +189,9 @@ async function processBook({ candidate, prev, token, signal, step }) {
 }
 
 export async function runReadAlongSync(logger, signal = new AbortController().signal) {
-  const state = await readAlongState.get()
-  if (!state.enabled) return 'Read with audio has not been added'
+  if (!(await readAlongState.get()).enabled) return 'Read with audio has not been added'
+  let ready = 0
+  let failed = 0
   try {
     if (!isInstalled()) {
       logger.info('Downloading what Read with audio needs')
@@ -170,20 +203,33 @@ export async function runReadAlongSync(logger, signal = new AbortController().si
     }
 
     live = { phase: 'checking' }
-    const token = await getAdminCredential()
-    if (!token) throw new Error('HearthShelf has no working admin access to AudiobookShelf')
-    const candidates = (await listAudiobooks(token, signal)).filter((b) => b.ebookFormat === 'epub')
-    const reading = new Set(await getInProgressItemIds())
-    const queue = candidates
-      .filter((c) => needsWork(c, state.books[c.id]))
-      .sort((a, b) => reading.has(b.id) - reading.has(a.id))
-    logger.info(`${candidates.length} books have an ebook and audio, ${queue.length} to do`)
-
-    let ready = 0
-    let failed = 0
-    for (const [i, candidate] of queue.entries()) {
+    let token = null
+    let library = null
+    const tried = new Set()
+    let done = 0
+    // Decided again after every book, so changed settings count from the next one. A
+    // book takes minutes: the one under way is finished when the hours are over.
+    for (;;) {
       signal.throwIfAborted()
-      logger.progress(i, queue.length)
+      if (!library || Date.now() - library.at > LIBRARY_MS) {
+        token = await getAdminCredential()
+        if (!token) throw new Error('HearthShelf has no working admin access to AudiobookShelf')
+        library = await lookAtLibrary(token, signal)
+      }
+      const state = await readAlongState.get()
+      const settings = readAlongSettings.of(state)
+      const queue = pickReadAlong(library, state, settings).filter((b) => !tried.has(b.id))
+      logger.progress(done, done + queue.length)
+      const candidate = queue[0]
+      const open = withinHours(settings.hours, clockNow())
+      if (!candidate || !open) {
+        startIn('read-along', candidate ? minutesUntilOpen(settings.hours, clockNow()) : 0)
+        const waiting = candidate ? `, ${queue.length} waiting for the set hours` : ''
+        return `${ready} book(s) ready, ${failed} could not be matched${waiting}`
+      }
+
+      tried.add(candidate.id)
+      done++
       const prev = state.books[candidate.id]
       const startedAt = Date.now()
       const result = await processBook({
@@ -191,13 +237,14 @@ export async function runReadAlongSync(logger, signal = new AbortController().si
         prev,
         token,
         signal,
+        processor: settings.processor,
         step: (name, percent = null) => {
           live = {
             phase: 'syncing',
             title: candidate.title,
             step: name,
             percent,
-            left: queue.length - i,
+            left: queue.length,
           }
         },
       }).catch((err) => {
@@ -222,8 +269,6 @@ export async function runReadAlongSync(logger, signal = new AbortController().si
         logger.warn(`${candidate.title}: ${result.detail}`)
       }
     }
-    logger.progress(queue.length, queue.length)
-    return `${ready} book(s) ready, ${failed} could not be matched`
   } finally {
     live = null
   }

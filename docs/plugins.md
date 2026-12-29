@@ -27,6 +27,10 @@ the audiobook, and Read with audio treats it like any other ebook.
   all-in-one image), otherwise it is copied first, one book at a time.
 - Whether a plugin is added, and how each book went, is a small `.state.json`
   (`server/lib/pluginState.js`).
+- An admin chooses which books it works on by itself and when (`HSPluginChoices` in
+  core): every book, ones listened to in the last 30 days, ones added from now on, and
+  set hours by the server's clock. Outside those hours the job stops and a timer starts
+  it again (`startIn` in `server/lib/pluginState.js`).
 - Only English for now.
 
 API: `/hs/plugins` (admin only), see `server/routes/plugins.js`. To add a plugin:
@@ -36,8 +40,16 @@ which every app shares.
 
 ## Read with audio
 
-For every book with both an EPUB and audio, books being read now first. Looks for new
-or changed books every hour. `server/jobs/readAlongSync.js` runs three steps, then
+For every book with both an EPUB and audio unless the admin narrows it down, books being
+listened to first. Looks for new books every hour. A book it already did is done again
+when its files change, whatever the settings say. A book takes minutes, so the one under
+way is finished when the hours are over.
+
+The aligner uses every core it finds. **Processor use** limits it to a quarter or half of
+them (`taskset`), for less heat and noise; the lowest priority already lets everything
+else go first.
+
+`server/jobs/readAlongSync.js` runs three steps, then
 deletes its working files:
 
 | Step | What happens |
@@ -71,11 +83,25 @@ original, so `installTool` always writes the files that stop it.
 
 ## Audio to text
 
-Listening for whole words takes many times longer than matching known text, so this
-does not go through the whole library. `server/jobs/audioText.js` does, in order:
+Listening for whole words takes many times longer than matching known text, so the
+admin decides what it does (Config > Plugins, `HSAudioTextSettings` in core):
 
-1. books an admin asked for (**Make an ebook** on the book's page),
-2. books without an ebook that someone listened to in the last 30 days.
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `listening` | on | Books someone listened to in the last 30 days |
+| `future` | off | Books added after it was turned on |
+| `all` | off | Every audiobook without an ebook, now and later |
+| `hours` | any time | Only between two server times; can run past midnight |
+| `atOnce` | 1 | Up to 4, limited by the server's memory and cores |
+| `replace` | on | Delete ours when the real EPUB arrives |
+
+**Convert all** does every book there is at that moment, once. **Make an ebook** on a
+book's page does one book next, whatever the settings and hours say.
+
+`server/jobs/audioText.js` decides every few seconds what should be worked on
+(`server/lib/audioTextPick.js`): asked-for books, then ones being listened to, then
+the rest, newest first. A book that loses its turn stops at once and later goes on
+from there (`server/lib/audioTextPartial.js`); a restart loses about a minute.
 
 An ebook that was written and later deleted is not made again unless asked for.
 
@@ -85,11 +111,18 @@ An ebook that was written and later deleted is not made again unless asked for.
 | `server/lib/audioTextTool.js` | Runs the speech program on them |
 | `server/lib/audioTextWrite.js` | Words to paragraphs (by pauses), chapters (the audiobook's own) and an EPUB |
 | `server/lib/audioTextLibrary.js` | Saves `<Title> (from audio).epub` in the book's folder |
+| `server/lib/audioTextReplace.js` | Swaps ours for the real EPUB |
 
 Saving adds one new file and never replaces one. It goes through AudiobookShelf's own
 upload when that leads back to the same folder, and is written directly when it does
 not and the server can see the library. A single loose audio file without a folder of
 its own is refused. When Read with audio is added too, it is started right after.
+
+When the real EPUB turns up in the same folder, AudiobookShelf would go on using ours,
+because it keeps the ebook it found first. The hourly run makes the real one the book's
+ebook and deletes ours, and Read with audio then matches the new one. It only deletes a
+file that carries our mark for that very book and has not been edited, and only after
+checking that the real one opens and is in use. PDFs and locked EPUBs do not count.
 
 About 1 word in 20 differs from the printed book. Names are the weak spot, there are
 no quotation marks, and paragraphs are guesses. A page at the front says how the text

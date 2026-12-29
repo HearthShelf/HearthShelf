@@ -12,7 +12,11 @@ const { buildEpub, looksEnglish, paragraphs, sections, wordsFrom } =
 const { cutPoint } = await import('../lib/audioTextAudio.js')
 const { absSafeName, addEbook, uploadFields } = await import('../lib/audioTextLibrary.js')
 const { runProgram } = await import('../lib/pluginTool.js')
-const { pickBooks } = await import('../jobs/audioText.js')
+const { pickBooks, pickNow } = await import('../lib/audioTextPick.js')
+const { audioTextState, changeSettings, settingsOf } = await import('../lib/audioTextState.js')
+const { loadPartial, savePartial } = await import('../lib/audioTextPartial.js')
+const { replaceOurs, sha256 } = await import('../lib/audioTextReplace.js')
+const { AUDIO_TEXT_DEFAULTS } = await import('@hearthshelf/core')
 const { handlePlugins } = await import('../routes/plugins.js')
 const { readBody } = await import('../lib/readAlongConvert.js')
 const { closeDb } = await import('../db.js')
@@ -130,20 +134,150 @@ test('saving never replaces a file that is already there', async () => {
   assert.equal(await fs.readFile(path.join(folder, 'T (from audio).epub'), 'utf8'), 'mine')
 })
 
+const b = (id, more) => ({
+  id,
+  title: id,
+  addedAt: 100,
+  durationSec: 3600,
+  language: '',
+  isFile: false,
+  ebookFormat: null,
+  noEbooks: false,
+  ...more,
+})
+const picked = (list, state, recent = []) =>
+  pickBooks(list, { books: {}, data: {}, ...state }, recent).map((x) => x.id)
+
 test('asked-for books come first, and only books without an ebook are done', () => {
-  const b = (id, more) => ({ id, ebookFormat: null, noEbooks: false, ...more })
   const all = [b('a'), b('b'), b('c'), b('d', { ebookFormat: 'pdf' }), b('e', { noEbooks: true })]
   const books = {
     c: { status: 'asked', askedAt: 2 },
     b: { status: 'asked', askedAt: 1 },
     x: { status: 'asked', askedAt: 0 },
   }
-  const ids = (bk, recent) => pickBooks(all, bk, recent).map((x) => x.id)
-  assert.deepEqual(ids(books, ['a', 'c', 'd', 'e']), ['b', 'c', 'a'])
-  assert.deepEqual(ids({ a: { status: 'ready' } }, ['a']), [], 'a deleted ebook is not remade')
-  assert.deepEqual(ids({ a: { status: 'failed', retry: true, attempts: 1 } }, ['a']), ['a'])
-  assert.deepEqual(ids({ a: { status: 'failed', retry: true, attempts: 3 } }, ['a']), [])
-  assert.deepEqual(ids({}, []), [], 'nothing asked for, nothing being read')
+  assert.deepEqual(picked(all, { books }, ['a', 'c', 'd', 'e']), ['b', 'c', 'a'])
+  const one = (prev) => picked(all, { books: { a: prev } }, ['a'])
+  assert.deepEqual(one({ status: 'ready' }), [], 'a deleted ebook is not remade')
+  assert.deepEqual(one({ status: 'failed', retry: true, attempts: 1 }), ['a'])
+  assert.deepEqual(one({ status: 'failed', retry: true, attempts: 3 }), [])
+  assert.deepEqual(picked(all, {}), [], 'nothing asked for, nothing being read')
+})
+
+test('the settings decide which other books are done', () => {
+  const all = [
+    b('old', { addedAt: 10 }),
+    b('new', { addedAt: 200 }),
+    b('german', { language: 'German' }),
+    b('loose', { isFile: true }),
+  ]
+  const data = (settings, more) => ({ data: { settings, ...more } })
+  assert.deepEqual(picked(all, data({ listening: false }), ['old']), [])
+  assert.deepEqual(picked(all, data({ future: true }, { futureSince: 150 })), ['new'])
+  assert.deepEqual(picked(all, data({ future: true })), [], 'not before it was turned on')
+  assert.deepEqual(picked(all, data({ all: true })), ['new', 'old'])
+  assert.deepEqual(picked(all, data({ all: true }), ['old']), ['old', 'new'])
+  assert.deepEqual(picked(all, data({}, { convertAllAt: 150 })), ['old'], 'only what was there')
+})
+
+test('outside the hours only asked-for books go on, and they take the first place', () => {
+  const settings = { ...AUDIO_TEXT_DEFAULTS, hours: { from: '22:00', to: '06:00' } }
+  const queue = [b('ask', { asked: true }), b('one'), b('two')]
+  const now = (clock, limit, ids = []) =>
+    pickNow(queue, settings, { clock, limit, activeIds: new Set(ids) }).map((x) => x.id)
+  assert.deepEqual(now('12:00', 2), ['ask'])
+  assert.deepEqual(now('23:30', 2), ['ask', 'one'])
+  assert.deepEqual(now('05:59', 2, ['two']), ['ask', 'two'], 'one under way keeps its place')
+  assert.deepEqual(now('06:00', 2, ['two']), ['ask'], 'the hours are over')
+  assert.deepEqual(now('23:30', 1, ['two']), ['ask'], 'an asked-for book does not wait')
+})
+
+test('settings: bad values are ignored, and turning on new books starts from now', async () => {
+  await changeSettings({ atOnce: 99, hours: { from: '25:00', to: 'x' }, listening: 'no', junk: 1 })
+  assert.deepEqual(settingsOf(await audioTextState.get()), { ...AUDIO_TEXT_DEFAULTS, atOnce: 4 })
+  await changeSettings({ future: true, atOnce: 1, hours: { from: '01:00', to: '07:00' } }, 500)
+  await changeSettings({ replace: false }, 900)
+  const state = await audioTextState.get()
+  assert.equal(state.data.futureSince, 500)
+  assert.deepEqual(settingsOf(state).hours, { from: '01:00', to: '07:00' })
+  await changeSettings({ ...AUDIO_TEXT_DEFAULTS })
+  assert.deepEqual(settingsOf(await audioTextState.get()), AUDIO_TEXT_DEFAULTS)
+})
+
+test('a half-done book goes on from where it was, unless its audio changed', async () => {
+  const at = { words: say('One two.', 5), track: 1, bytes: 640, sec: 9 }
+  await savePartial('p1', 'k', at)
+  assert.deepEqual(await loadPartial('p1', 'k'), at)
+  assert.equal(await loadPartial('p1', 'other'), null)
+  assert.equal(await loadPartial('nope', 'k'), null)
+})
+
+// --- swapping ours for the real one, against a stand-in for AudiobookShelf
+
+const makeEpub = (id) =>
+  buildEpub({ id, title: 'T', author: '', sections: [{ title: 'One', paragraphs: ['Hi.'] }] })
+const realEpub = () => {
+  const z = new AdmZip()
+  z.addFile('META-INF/container.xml', Buffer.from('<rootfile full-path="c.opf"/>'))
+  z.addFile('c.opf', Buffer.from('<package><spine></spine></package>'))
+  return z.toBuffer()
+}
+async function swap(files, { primary = 'ours', writtenSha } = {}) {
+  const did = []
+  const lib = new Map(Object.entries(files))
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url, { method = 'GET' } = {}) => {
+    const p = new URL(url).pathname.replace('/api/items/i1', '')
+    const ino = p.split('/')[2]
+    if (method !== 'GET') did.push(`${method} ${p}`)
+    if (method === 'PATCH') primary = ino
+    if (method === 'DELETE') lib.delete(ino)
+    if (method === 'GET' && p.startsWith('/ebook/')) return new Response(lib.get(ino).buf)
+    if (method !== 'GET') return new Response('OK')
+    return Response.json({
+      media: { ebookFile: { ino: primary } },
+      libraryFiles: [...lib].map(([i, f]) => ({
+        ino: i,
+        metadata: { filename: f.name, ext: path.extname(f.name) },
+      })),
+    })
+  }
+  try {
+    return { result: await replaceOurs('i1', { token: 't', writtenSha }), did }
+  } finally {
+    globalThis.fetch = realFetch
+  }
+}
+const ours = { name: 'T (from audio).epub', buf: makeEpub('i1') }
+
+test('a real ebook takes over and only ours is deleted', async () => {
+  const both = { ours, real: { name: 'T.epub', buf: realEpub() } }
+  assert.deepEqual(await swap(both), {
+    result: 'replaced',
+    did: ['PATCH /ebook/real/status', 'DELETE /file/ours'],
+  })
+  assert.deepEqual((await swap(both, { primary: 'real' })).did, ['DELETE /file/ours'])
+})
+
+test('nothing is deleted when the other file is no good or ours is not ours', async () => {
+  const real = { name: 'T.epub', buf: realEpub() }
+  const nothing = { result: null, did: [] }
+  assert.deepEqual(await swap({ ours }), nothing, 'no other ebook')
+  assert.deepEqual(await swap({ ours, real: { name: 'T.pdf', buf: real.buf } }), nothing, 'a pdf')
+  assert.deepEqual(
+    await swap({ ours, real: { name: 'T.epub', buf: Buffer.from('half a download') } }),
+    nothing,
+  )
+  assert.deepEqual(await swap({ ours: { name: ours.name, buf: real.buf }, real }), nothing)
+  assert.deepEqual(await swap({ ours: { name: ours.name, buf: makeEpub('i2') }, real }), nothing)
+})
+
+test('an edited copy of ours is kept, but the real one is used', async () => {
+  const both = { ours, real: { name: 'T.epub', buf: realEpub() } }
+  assert.deepEqual(await swap(both, { writtenSha: 'something else' }), {
+    result: 'kept',
+    did: ['PATCH /ebook/real/status'],
+  })
+  assert.equal((await swap(both, { writtenSha: sha256(ours.buf) })).result, 'replaced')
 })
 
 test('only an admin can use plugins, and a book cannot be asked for before adding', async () => {
@@ -160,6 +294,9 @@ test('only an admin can use plugins, and a book cannot be asked for before addin
   assert.equal(await ask(user, 'POST', '/hs/plugins/audio-text/books/i1'), 403)
   assert.equal(await ask(admin, 'GET', '/hs/plugins'), 200)
   assert.equal(await ask(admin, 'POST', '/hs/plugins/audio-text/books/i1'), 409)
+  assert.equal(await ask(admin, 'POST', '/hs/plugins/audio-text/convert-all'), 409)
+  assert.equal(await ask(user, 'POST', '/hs/plugins/audio-text/settings'), 403)
+  assert.equal(await ask(admin, 'POST', '/hs/plugins/read-along/convert-all'), 404)
   assert.equal(await ask(admin, 'POST', '/hs/plugins/nope/add'), 404)
 })
 

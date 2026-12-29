@@ -9,8 +9,9 @@ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hs-readalong-sync-'))
 process.env.QG_DATA_DIR = dir
 const { convertTimings, readBody } = await import('../lib/readAlongConvert.js')
 const { modelArgs, modelFor } = await import('../lib/readAlongTool.js')
-const { needsWork } = await import('../jobs/readAlongSync.js')
-const { readAlongState: state } = await import('../lib/readAlongState.js')
+const { needsWork, pickReadAlong } = await import('../jobs/readAlongSync.js')
+const { readAlongSettings, readAlongState: state } = await import('../lib/readAlongState.js')
+const { allowedCores } = await import('../lib/pluginTool.js')
 const { closeDb } = await import('../db.js')
 const { handlePlugins } = await import('../routes/plugins.js')
 test.after(async () => {
@@ -104,7 +105,11 @@ test('trying again forgets failures and keeps finished books', async () => {
   await state.setBook('b', { status: 'failed', title: 'B' })
   await state.clearFailures()
   const saved = JSON.parse(await fs.readFile(path.join(dir, 'readalong', '.state.json'), 'utf8'))
-  assert.deepEqual(saved, { enabled: true, books: { a: { status: 'ready', title: 'A' } } })
+  assert.deepEqual(saved, {
+    enabled: true,
+    books: { a: { status: 'ready', title: 'A' } },
+    data: {},
+  })
 })
 
 test('only an admin can add it', async () => {
@@ -128,4 +133,41 @@ test('the language of a book picks its speech model', () => {
     assert.deepEqual(modelArgs(modelFor(lang)), ['--model', 'quartznet15x5', '--language', 'en'])
   }
   for (const lang of ['de', 'enm', 'German', '']) assert.equal(modelFor(lang), null)
+})
+
+test('the settings decide which books are matched, and changed ones are kept up to date', () => {
+  const b = (id, more) => ({ id, ebookFormat: 'epub', updatedAt: 1, addedAt: 10, ...more })
+  const audiobooks = [
+    b('old'),
+    b('new', { addedAt: 200 }),
+    b('heard'),
+    b('pdf', { ebookFormat: 'pdf' }),
+    b('changed', { updatedAt: 2 }),
+  ]
+  const books = { changed: { status: 'ready', updatedAt: 1 } }
+  const pick = (settings, data = {}) =>
+    pickReadAlong({ audiobooks, recent: ['heard'] }, { books, data }, settings).map((x) => x.id)
+  const none = { all: false, listening: false, future: false }
+  assert.deepEqual(pick({ ...none, all: true }), ['heard', 'old', 'new', 'changed'])
+  assert.deepEqual(pick(none), ['changed'])
+  assert.deepEqual(pick({ ...none, listening: true }), ['heard', 'changed'])
+  assert.deepEqual(pick({ ...none, future: true }, { futureSince: 150 }), ['new', 'changed'])
+})
+
+test('settings: every book by default, and the processor limit is checked', async () => {
+  assert.equal(readAlongSettings.of(await state.get()).all, true)
+  await readAlongSettings.change({ all: false, processor: 'half', atOnce: 3 })
+  await readAlongSettings.change({ processor: 'loads' })
+  const now = readAlongSettings.of(await state.get())
+  assert.equal(now.processor, 'half')
+  assert.equal(now.all, false)
+  assert.equal('atOnce' in now, false)
+})
+
+test('the list of processor cores is read whatever shape it has', () => {
+  assert.deepEqual(
+    allowedCores('Name:\tx\nCpus_allowed_list:\t0-3,8,10-11\n'),
+    [0, 1, 2, 3, 8, 10, 11],
+  )
+  assert.deepEqual(allowedCores(''), [0])
 })

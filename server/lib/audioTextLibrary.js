@@ -6,6 +6,8 @@ import path from 'node:path'
 import { ABS_URL, absGet, BookError } from './pluginBooks.js'
 
 const SCAN_WAIT_MS = 60 * 1000
+const NAME_END = ' (from audio).epub'
+export const OUR_EPUB_NAME = / \(from audio\)\.epub$/
 
 /** The name AudiobookShelf would give a folder or file (its sanitizeFilename). An
  *  upload is only safe when it leaves the book's folder names as they are. */
@@ -75,7 +77,7 @@ export async function addEbook(item, epub, { token, signal }) {
   const base = absSafeName(String(item.media?.metadata?.title || 'Book'))
     .slice(0, 90)
     .trim()
-  const name = `${base || 'Book'} (from audio).epub`
+  const name = `${base || 'Book'}${NAME_END}`
   if (!(await upload(item, name, epub, token, signal)) && !(await writeBeside(item, name, epub))) {
     throw new BookError('not_writable', "The ebook could not be saved in the book's folder")
   }

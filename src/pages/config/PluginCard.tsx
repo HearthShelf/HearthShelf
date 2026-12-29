@@ -4,7 +4,9 @@ import { Link } from 'react-router-dom'
 import {
   PLUGIN_ABOUT,
   pluginActionErrorText,
+  pluginBookText,
   pluginFailureText,
+  pluginIdleText,
   pluginProgressText,
   pluginReadyText,
   type HSPluginAction,
@@ -14,32 +16,52 @@ import {
 import { pluginAction, pluginsKey } from '@/api/plugins'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Icon } from '@/components/common/Icon'
+import { AudioTextControls } from '@/pages/config/AudioTextControls'
+import { ReadAlongControls } from '@/pages/config/ReadAlongControls'
+
+function Bar({ label, percent }: { label: string; percent: number }) {
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={percent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      style={{
+        height: 6,
+        marginTop: 'var(--s3)',
+        borderRadius: 3,
+        background: 'var(--border)',
+        overflow: 'hidden',
+      }}
+    >
+      <div style={{ width: `${percent}%`, height: '100%', background: 'var(--primary)' }} />
+    </div>
+  )
+}
 
 function Working({ progress }: { progress: HSPluginProgress | null }) {
+  const several = (progress?.books?.length ?? 0) > 1 ? progress!.books! : null
+  if (several) {
+    return (
+      <div style={{ marginTop: 'var(--s4)' }}>
+        {several.map((b) => (
+          <div key={b.id} style={{ marginBottom: 'var(--s3)' }}>
+            <div className="job-name">{b.title}</div>
+            <div className="job-desc">{pluginBookText(b)}</div>
+            {b.percent != null && <Bar label={b.title} percent={b.percent} />}
+          </div>
+        ))}
+      </div>
+    )
+  }
   const percent = progress?.percent ?? null
   const { title, detail } = pluginProgressText(progress)
   return (
     <div style={{ marginTop: 'var(--s4)' }}>
       <div className="job-name">{title}</div>
       <div className="job-desc">{detail}</div>
-      {percent != null && (
-        <div
-          role="progressbar"
-          aria-label={title}
-          aria-valuenow={percent}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          style={{
-            height: 6,
-            marginTop: 'var(--s3)',
-            borderRadius: 3,
-            background: 'var(--border)',
-            overflow: 'hidden',
-          }}
-        >
-          <div style={{ width: `${percent}%`, height: '100%', background: 'var(--primary)' }} />
-        </div>
-      )}
+      {percent != null && <Bar label={title} percent={percent} />}
     </div>
   )
 }
@@ -49,6 +71,8 @@ export function PluginCard({ plugin }: { plugin: HSPluginStatus }) {
   const qc = useQueryClient()
   const [removing, setRemoving] = useState(false)
   const about = PLUGIN_ABOUT[plugin.id]
+  const details = plugin.audioText ?? plugin.readAlong
+  const idle = !plugin.running && details ? pluginIdleText(details) : null
   const act = useMutation({
     mutationFn: (action: HSPluginAction) => pluginAction(plugin.id, action),
     onSuccess: (next) =>
@@ -109,6 +133,11 @@ export function PluginCard({ plugin }: { plugin: HSPluginStatus }) {
       {plugin.enabled && (
         <>
           {plugin.running && <Working progress={plugin.progress} />}
+          {idle && (
+            <div className="job-desc" style={{ marginTop: 'var(--s4)' }}>
+              {idle}
+            </div>
+          )}
           {plugin.error && (
             <div className="rr-err" style={{ marginTop: 'var(--s4)' }}>
               <Icon name="error" fill /> {plugin.error}
@@ -118,6 +147,8 @@ export function PluginCard({ plugin }: { plugin: HSPluginStatus }) {
             <div className="job-name">{pluginReadyText(plugin)}</div>
             <div className="job-desc">{about.readyNote}</div>
           </div>
+          {plugin.readAlong && <ReadAlongControls status={plugin.readAlong} />}
+          {plugin.audioText && <AudioTextControls status={plugin.audioText} />}
           {plugin.failed.length > 0 && (
             <div style={{ marginTop: 'var(--s4)' }}>
               <div className="job-name">Could not be done</div>

@@ -116,7 +116,8 @@ export const JOBS = [
     name: 'Audio to text',
     description:
       'Writes an ebook for audiobooks that have none by listening to them. Does nothing until it is added under Config > Plugins.',
-    defaultIntervalMs: 6 * HOUR_MS,
+    // Hourly: finds new books, and real ebooks that arrived for ones it wrote.
+    defaultIntervalMs: HOUR_MS,
     resumeAfterRestart: true,
     run: runAudioText,
   },

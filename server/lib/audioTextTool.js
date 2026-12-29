@@ -9,6 +9,8 @@
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
+import { AUDIO_TEXT_MOST_AT_ONCE } from '@hearthshelf/core'
 import {
   dataDir,
   fetchFiles,
@@ -16,6 +18,7 @@ import {
   platformKey,
   runProgram,
   ToolError,
+  totalMemory,
   totalSize,
   unsupportedReason as whyUnsupported,
 } from './pluginTool.js'
@@ -123,14 +126,30 @@ export async function installTool({ signal, onProgress } = {}) {
 
 export const removeTool = () => fsp.rm(toolDir(), { recursive: true, force: true })
 
-/** Write out each WAV file: [{ tokens, timestamps }], in the order given. `onPiece`
- *  receives how many are done. */
-export async function transcribe(wavs, { scratch, signal, onPiece }) {
+const MEMORY_BYTES = 1.6e9
+
+/** How many books this server can do at once: each needs its own copy of the model
+ *  in memory and a few processor cores, and half of both stays free. */
+export const maxAtOnce = () =>
+  Math.max(
+    1,
+    Math.min(
+      AUDIO_TEXT_MOST_AT_ONCE,
+      Math.floor(totalMemory() / 2 / MEMORY_BYTES),
+      Math.floor(os.availableParallelism() / 4),
+    ),
+  )
+
+/** Write out each WAV file. `onResult(i, { tokens, timestamps })` is called for each,
+ *  in the order given, as soon as it is done. `share` is how many of these are
+ *  running at once. */
+export async function transcribe(wavs, { scratch, signal, share = 1, onResult }) {
   const exe = path.join(programDir(), path.basename(BINARIES[platformKey()].exe.from))
   // Half the threads: the other half of each core adds little and is left for playback.
-  const threads = Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 2)))
-  const chunks = []
+  const threads = Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 2 / share)))
   let done = 0
+  let rest = ''
+  const utf8 = new StringDecoder('utf8')
   await runProgram(
     exe,
     [
@@ -148,24 +167,18 @@ export async function transcribe(wavs, { scratch, signal, onPiece }) {
     ],
     {
       home: scratch,
-      needsBytes: 1.6e9,
+      needsBytes: MEMORY_BYTES,
       scratch,
       signal,
       libs: programDir(),
       onOutput: (buf) => {
-        chunks.push(buf)
-        const lines = buf.filter((byte) => byte === 10).length
-        if (lines) onPiece?.((done += lines))
+        const lines = (rest + utf8.write(buf)).split('\n')
+        rest = lines.pop()
+        for (const line of lines) if (line.startsWith('{')) onResult(done++, JSON.parse(line))
       },
     },
   )
-  const results = Buffer.concat(chunks)
-    .toString('utf8')
-    .split('\n')
-    .filter((line) => line.startsWith('{'))
-    .map((line) => JSON.parse(line))
-  if (results.length !== wavs.length) {
-    throw new ToolError('tool_failed', `wrote out ${results.length} of ${wavs.length} pieces`)
+  if (done !== wavs.length) {
+    throw new ToolError('tool_failed', `wrote out ${done} of ${wavs.length} pieces`)
   }
-  return results
 }

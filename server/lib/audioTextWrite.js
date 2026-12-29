@@ -103,6 +103,9 @@ ${body}
 </body>
 </html>`
 
+/** Written inside every ebook we make, so it can be told from any other. */
+export const epubMark = (id) => `hearthshelf-audio-${esc(id)}`
+
 /** The finished EPUB as a Buffer. */
 export function buildEpub({ id, title, author, sections: parts, now = new Date() }) {
   const files = parts.map((s, i) => ({ ...s, name: `part${String(i + 1).padStart(4, '0')}.xhtml` }))
@@ -121,7 +124,7 @@ export function buildEpub({ id, title, author, sections: parts, now = new Date()
     `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:identifier id="id">hearthshelf-audio-${esc(id)}</dc:identifier>
+<dc:identifier id="id">${epubMark(id)}</dc:identifier>
 <dc:title>${esc(title)}</dc:title>
 ${author ? `<dc:creator>${esc(author)}</dc:creator>\n` : ''}<dc:language>en</dc:language>
 <meta property="dcterms:modified">${now.toISOString().slice(0, 19)}Z</meta>

@@ -202,17 +202,32 @@ function freeMemory() {
   return Math.min(host, limit - used + cached)
 }
 
+/** The numbers of the processor cores this server may use. */
+export function allowedCores(list = readText('/proc/self/status')) {
+  const ranges = list.match(/^Cpus_allowed_list:\s*(\S+)/m)?.[1] ?? '0'
+  return ranges.split(',').flatMap((r) => {
+    const [from, to = from] = r.split('-').map(Number)
+    return Array.from({ length: to - from + 1 }, (_, i) => from + i)
+  })
+}
+
+/** All the memory this server may use, busy or not. */
+export const totalMemory = () =>
+  Math.min(os.totalmem(), Number(readText('/sys/fs/cgroup/memory.max')) || Infinity)
+
 /**
  * Run a downloaded program once. It gets a bare environment (none of the server's
  * keys) and the lowest CPU priority, so playback and browsing always come first.
  * `needsBytes` is the memory it uses: without that much free it is not started.
+ * `processor` ('quarter', 'half' or 'all') is how many cores it may touch, for a
+ * program that takes all it finds.
  * `libs` is a folder of libraries it came with; `onOutput` receives stdout,
  * `onText` everything it says.
  */
 export function runProgram(
   exe,
   args,
-  { home, scratch, needsBytes, env = {}, libs, signal, onOutput, onText },
+  { home, scratch, needsBytes, env = {}, libs, processor = 'all', signal, onOutput, onText },
 ) {
   const free = freeMemory()
   if (free < needsBytes) {
@@ -230,6 +245,12 @@ export function runProgram(
     const { dir, loader } = glibcLoader()
     command = loader
     argv = ['--library-path', [dir, libs].filter(Boolean).join(':'), exe, ...args]
+  }
+  if (processor !== 'all' && process.platform === 'linux') {
+    const cores = allowedCores()
+    const some = Math.max(1, Math.floor(cores.length / (processor === 'half' ? 2 : 4)))
+    argv = ['-c', cores.slice(0, some).join(','), command, ...argv]
+    command = 'taskset'
   }
   const ffmpeg = process.env.HS_FFMPEG_PATH
   const fullEnv = {
