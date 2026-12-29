@@ -1,4 +1,4 @@
-"""Builds the English speech model Read+Listen downloads (docs/read-listen.md).
+"""Builds the English speech model Read with audio downloads (docs/plugins.md).
 
 Source:  NVIDIA stt_en_citrinet_256_ls, CC-BY 4.0
          https://huggingface.co/nvidia/stt_en_citrinet_256_ls

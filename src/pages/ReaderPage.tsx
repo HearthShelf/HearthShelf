@@ -52,7 +52,7 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
   const bookRef = useRef<Book | null>(null)
   const renditionRef = useRef<Rendition | null>(null)
 
-  // The live rendition as state, so Read+Listen can attach to each new one.
+  // The live rendition as state, so Read with audio can attach to each new one.
   const [rendition, setRendition] = useState<Rendition | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -93,7 +93,7 @@ export function ReaderPage({ itemId: itemIdProp, inline, onClose }: ReaderPagePr
     if (cfi) void rendition.display(cfi)
   }, [audioCurrent, audioDuration])
 
-  // Read+Listen: with sentence timings the page follows the narration exactly.
+  // Read with audio: with sentence timings the page follows the narration exactly.
   const { data: timings } = useQuery({
     queryKey: readAlongKey(itemId ?? ''),
     queryFn: () => getReadAlong(itemId as string),

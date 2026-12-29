@@ -10,9 +10,9 @@ process.env.QG_DATA_DIR = dir
 const { convertTimings, readBody } = await import('../lib/readAlongConvert.js')
 const { modelArgs, modelFor } = await import('../lib/readAlongTool.js')
 const { needsWork } = await import('../jobs/readAlongSync.js')
-const state = await import('../lib/readAlongState.js')
+const { readAlongState: state } = await import('../lib/readAlongState.js')
 const { closeDb } = await import('../db.js')
-const { handleReadAlongSetup } = await import('../routes/readAlongSetup.js')
+const { handlePlugins } = await import('../routes/plugins.js')
 test.after(async () => {
   closeDb()
   // Windows can hold the database file a moment longer; it is only a temp folder.
@@ -99,9 +99,9 @@ test('a book is redone only when it changed or failed for a passing reason', () 
 })
 
 test('trying again forgets failures and keeps finished books', async () => {
-  await state.setReadAlongEnabled(true)
-  await state.setBookState('a', { status: 'ready', title: 'A' })
-  await state.setBookState('b', { status: 'failed', title: 'B' })
+  await state.setEnabled(true)
+  await state.setBook('a', { status: 'ready', title: 'A' })
+  await state.setBook('b', { status: 'failed', title: 'B' })
   await state.clearFailures()
   const saved = JSON.parse(await fs.readFile(path.join(dir, 'readalong', '.state.json'), 'utf8'))
   assert.deepEqual(saved, { enabled: true, books: { a: { status: 'ready', title: 'A' } } })
@@ -111,16 +111,16 @@ test('only an admin can add it', async () => {
   const ask = async (ctx) => {
     let status
     const res = { writeHead: (s) => (status = s), setHeader() {}, end() {} }
-    await handleReadAlongSetup(
+    await handlePlugins(
       { method: 'POST', headers: {} },
       res,
-      new URL('http://x/hs/readalong-setup/add'),
+      new URL('http://x/hs/plugins/read-along/add'),
       ctx,
     )
     return status
   }
   assert.equal(await ask(null), 401)
-  assert.equal(await ask({ absUser: { type: 'user' }, userType: 'user', type: 'user' }), 403)
+  assert.equal(await ask({ role: 'user' }), 403)
 })
 
 test('the language of a book picks its speech model', () => {

@@ -19,7 +19,7 @@ interface Options {
 }
 
 /**
- * Binds the shared Read+Listen page engine to an epub.js rendition: the spoken
+ * Binds the shared Read with audio page engine to an epub.js rendition: the spoken
  * sentence lights up, pages turn with the narration, and turning away by hand
  * stops the page moving until `follow` is called.
  */

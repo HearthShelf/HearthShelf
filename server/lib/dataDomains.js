@@ -419,8 +419,9 @@ export const DATA_DOMAINS = [
     userRefs: [],
   },
   {
-    // Read+Listen sentence timings (lib/readAlongStore.js), one file per book,
-    // and what happened to each book (lib/readAlongState.js). Made from the library's own ebook and audio, so they can be made again.
+    // Read with audio sentence timings (lib/readAlongStore.js), one file per book,
+    // and what happened to each book (lib/readAlongState.js). Made from the library's
+    // own ebook and audio, so they can be made again.
     key: 'read-along-timings',
     tables: [],
     files: { root: 'readalong', pattern: '<item_id>.json' },
@@ -433,11 +434,39 @@ export const DATA_DOMAINS = [
     userRefs: [],
   },
   {
-    // The program and speech model Read+Listen downloads (lib/readAlongTool.js),
+    // The program and speech model Read with audio downloads (lib/readAlongTool.js),
     // plus its working files. Fetched again by adding the feature again.
     key: 'read-along-tool',
     tables: [],
     files: { root: 'readalong-tool', pattern: 'estie-<version>, home/, work/' },
+    scope: 'instance',
+    secretColumns: {},
+    backup: 'never',
+    userExport: false,
+    merge: 'skip',
+    itemRefs: [],
+    userRefs: [],
+  },
+  {
+    // Which audiobooks Audio to text was asked for and how each went
+    // (lib/audioTextState.js). The ebooks it writes are files in the library.
+    key: 'audio-text-state',
+    tables: [],
+    files: { root: 'audiotext', pattern: '.state.json' },
+    scope: 'instance',
+    secretColumns: {},
+    backup: 'never',
+    userExport: false,
+    merge: 'skip',
+    itemRefs: [],
+    userRefs: [],
+  },
+  {
+    // The program and speech model Audio to text downloads (lib/audioTextTool.js),
+    // plus its working files.
+    key: 'audio-text-tool',
+    tables: [],
+    files: { root: 'audiotext-tool', pattern: 'sherpa-onnx-<version>/, model/, work/' },
     scope: 'instance',
     secretColumns: {},
     backup: 'never',

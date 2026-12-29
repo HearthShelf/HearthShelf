@@ -108,8 +108,10 @@ From `server/db.js` (verified 2026-07-03). Scope legend: **U** = per-user
 | `push_tokens` | U | `token` | Expo push token per device; device-specific, never merged/exported |
 | `job_runs`, `job_run_logs` | per-job | - | Operational history; back up, never merge |
 | `parts-cache/` (files only, no table) | I | - | Ready-made parts of very long single-file books (`server/routes/parts.js`). A pure cache rebuilt from the library on demand and size-capped by `HS_PARTS_CACHE_MB`; never backed up, exported or merged (domain `audio-parts-cache`) |
-| `readalong/` (files only, no table) | I | - | Read+Listen sentence timings per book, and whether the feature is on. Made from the library's own files; never backed up, exported or merged (domain `read-along-timings`) |
+| `readalong/` (files only, no table) | I | - | Read with audio sentence timings per book, and whether the feature is on. Made from the library's own files; never backed up, exported or merged (domain `read-along-timings`) |
 | `readalong-tool/` (files only, no table) | I | - | The aligner program and speech model an admin's Add click downloads, about 250 MB. Never backed up (domain `read-along-tool`) |
+| `audiotext/` (files only, no table) | I | - | Which audiobooks the Audio to text plugin was asked for and how each went. The ebooks it writes are library files. Never backed up (domain `audio-text-state`) |
+| `audiotext-tool/` (files only, no table) | I | - | The speech program and model Audio to text downloads, about 700 MB. Never backed up (domain `audio-text-tool`) |
 
 **Hosted caveat**: `hosted_config.server_secret` identifies this box to the
 control plane. Restoring an HS backup onto a *replacement* box carries the

@@ -1,8 +1,8 @@
-// The program that matches an ebook to its audiobook for Read+Listen.
+// The program that matches an ebook to its audiobook for Read with audio.
 //
 // It is `estie`, the command-line aligner from the Storyteller project (GPL-3.0,
 // https://gitlab.com/storyteller-platform/storyteller). HearthShelf does not
-// contain it: when an admin adds Read+Listen, the server downloads a pinned
+// contain it: when an admin adds Read with audio, the server downloads a pinned
 // build from that project, plus a speech model, and runs it as a separate
 // program, the way it runs ffmpeg. Everything lives under QG_DATA_DIR/readalong-tool and
 // deleting that folder removes it.
@@ -10,12 +10,18 @@
 // The version, sizes and checksums below are pinned: a file that differs in any
 // way is refused. To move to a newer build, change them together.
 
-import crypto from 'node:crypto'
-import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import {
+  dataDir,
+  fetchFiles,
+  haveFiles,
+  platformKey,
+  runProgram,
+  ToolError,
+  totalSize,
+  unsupportedReason as whyUnsupported,
+} from './pluginTool.js'
 
 const REGISTRY = 'https://gitlab.com/api/v4/projects/67994333/packages'
 export const TOOL_VERSION = '0.1.3'
@@ -74,20 +80,8 @@ export const modelFor = (language) => MODELS.find((m) => m.speaks.test(language.
 export const modelArgs = (model) => ['--model', model.family, '--language', model.code]
 export const modelCredits = () => MODELS.map((m) => m.credit)
 
-const DOWNLOAD_ATTEMPTS = 3
-const DOWNLOAD_STALL_MS = 60 * 1000
-
-export class ToolError extends Error {
-  constructor(code, message) {
-    super(message)
-    this.code = code
-  }
-}
-
-const dataDir = () => process.env.QG_DATA_DIR || '/app/data'
 export const toolDir = () => path.join(dataDir(), 'readalong-tool')
 const homeDir = () => path.join(toolDir(), 'home')
-const platformKey = () => `${process.platform}-${process.arch}`
 
 // The program looks for its models in the user's data folder, so it is given a
 // home of its own instead of the server's.
@@ -119,104 +113,14 @@ function wantedFiles() {
   ]
 }
 
-export const downloadSize = () => wantedFiles().reduce((n, f) => n + f.size, 0)
-
-const isMusl = () =>
-  process.platform === 'linux' && !process.report?.getReport?.().header?.glibcVersionRuntime
-
-// The program needs glibc, which Alpine (our image) does not have. The image
-// carries a copy (see the Dockerfile) that only this program is started with.
-function glibcLoader() {
-  const dir = process.env.HS_GLIBC_DIR || '/usr/local/lib/hearthshelf/glibc'
-  const name = process.arch === 'arm64' ? 'ld-linux-aarch64.so.1' : 'ld-linux-x86-64.so.2'
-  return { dir, loader: path.join(dir, name) }
-}
-
-/** Null when this machine can run it, else why not. */
-export function unsupportedReason() {
-  if (!BINARIES[platformKey()]) return 'platform'
-  if (isMusl() && !fs.existsSync(glibcLoader().loader)) return 'image_outdated'
-  return null
-}
-
-export function isInstalled() {
-  const files = wantedFiles()
-  return (
-    files.length > 0 &&
-    files.every((f) => fs.statSync(f.dest, { throwIfNoEntry: false })?.size === f.size)
-  )
-}
-
-async function sha256Of(file, signal) {
-  const hash = crypto.createHash('sha256')
-  for await (const chunk of fs.createReadStream(file, { signal })) hash.update(chunk)
-  return hash.digest('hex')
-}
-
-/** Stream a URL to disk. `onBytes` gets each chunk's size. Aborts when nothing
- *  arrives for a minute, so a dead connection cannot hang the job. */
-export async function downloadTo(url, dest, { headers, signal, onBytes } = {}) {
-  const stall = new AbortController()
-  let timer
-  const alive = () => {
-    clearTimeout(timer)
-    timer = setTimeout(
-      () => stall.abort(new Error('the download stopped responding')),
-      DOWNLOAD_STALL_MS,
-    )
-  }
-  alive()
-  const either = signal ? AbortSignal.any([signal, stall.signal]) : stall.signal
-  const out = await fsp.open(dest, 'w')
-  try {
-    const res = await fetch(url, { headers, signal: either })
-    if (!res.ok || !res.body) throw new Error(`the server answered ${res.status}`)
-    for await (const chunk of res.body) {
-      alive()
-      await out.writeFile(chunk)
-      onBytes?.(chunk.length)
-    }
-  } finally {
-    clearTimeout(timer)
-    await out.close()
-  }
-}
-
-async function fetchPinned(file, { signal, onProgress }) {
-  const part = `${file.dest}.part`
-  let lastError
-  for (let attempt = 0; attempt < DOWNLOAD_ATTEMPTS; attempt++) {
-    let got = 0
-    try {
-      await downloadTo(file.url, part, {
-        signal,
-        onBytes: (n) => {
-          got += n
-          onProgress(got)
-        },
-      })
-      if (got !== file.size || (await sha256Of(part, signal)) !== file.sha256) {
-        throw new ToolError('checksum', `${file.file} is not the file HearthShelf expects`)
-      }
-      if (file.executable) await fsp.chmod(part, 0o755)
-      await fsp.rename(part, file.dest)
-      return
-    } catch (err) {
-      await fsp.rm(part, { force: true })
-      if (signal?.aborted || err.code === 'checksum' || err.code === 'ENOSPC') throw err
-      lastError = err
-    }
-  }
-  throw new ToolError(
-    'download',
-    `Could not download ${file.file}: ${lastError?.message ?? lastError}`,
-  )
-}
+export const downloadSize = () => totalSize(wantedFiles())
+export const unsupportedReason = () => whyUnsupported(Object.keys(BINARIES))
+export const isInstalled = () => haveFiles(wantedFiles())
 
 /** Download whatever is missing. `onProgress(doneBytes, totalBytes)`. */
 export async function installTool({ signal, onProgress = () => {} } = {}) {
   const why = unsupportedReason()
-  if (why) throw new ToolError(why, `Read+Listen cannot run on this server (${why})`)
+  if (why) throw new ToolError(why, `Read with audio cannot run on this server (${why})`)
   for (const model of MODELS) {
     const at = (name) => path.join(modelDir(model), name)
     await fsp.mkdir(modelDir(model), { recursive: true })
@@ -226,15 +130,7 @@ export async function installTool({ signal, onProgress = () => {} } = {}) {
     // otherwise replace the whole model with a download of its own.
     await fsp.writeFile(at('model.safetensors'), '')
   }
-  const total = downloadSize()
-  let before = 0
-  for (const file of wantedFiles()) {
-    if (fs.statSync(file.dest, { throwIfNoEntry: false })?.size !== file.size) {
-      await fetchPinned(file, { signal, onProgress: (n) => onProgress(before + n, total) })
-    }
-    before += file.size
-    onProgress(before, total)
-  }
+  await fetchFiles(wantedFiles(), { signal, onProgress })
   // Builds left behind by an earlier pinned version.
   const keep = path.basename(wantedFiles()[0].dest)
   for (const name of await fsp.readdir(toolDir())) {
@@ -246,74 +142,19 @@ export async function installTool({ signal, onProgress = () => {} } = {}) {
 
 export const removeTool = () => fsp.rm(toolDir(), { recursive: true, force: true })
 
-/**
- * Run the program once. It gets a bare environment (none of the server's keys)
- * and the lowest CPU priority, so playback and browsing always come first.
- * `onPercent` receives its progress, 0 to 100.
- */
-export function runTool(args, { scratch, signal, onPercent } = {}) {
-  const exe = wantedFiles()[0].dest
-  let command = exe
-  let argv = args
-  if (isMusl()) {
-    const { dir, loader } = glibcLoader()
-    command = loader
-    argv = ['--library-path', dir, exe, ...args]
-  }
-  const ffmpeg = process.env.HS_FFMPEG_PATH
-  const env = {
-    PATH: [ffmpeg && path.isAbsolute(ffmpeg) ? path.dirname(ffmpeg) : '', process.env.PATH]
-      .filter(Boolean)
-      .join(path.delimiter),
-    HOME: homeDir(),
-    USERPROFILE: homeDir(),
-    XDG_DATA_HOME: path.join(homeDir(), 'data'),
-    STORYTELLER_SCRATCH_DIR: scratch,
-    TMPDIR: scratch,
-    TEMP: scratch,
-    TMP: scratch,
-    ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
-  }
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason)
-    const child = spawn(command, argv, { env, cwd: scratch, stdio: ['ignore', 'pipe', 'pipe'] })
-    const kill = () => child.kill('SIGKILL')
-    signal?.addEventListener('abort', kill, { once: true })
-    child.once('spawn', () => {
-      try {
-        os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW)
-      } catch {
-        // Not permitted here: it just runs at normal priority.
-      }
-    })
-    let tail = ''
-    const onText = (buf) => {
-      const text = String(buf)
-      tail = (tail + text).slice(-4000)
+/** Run the program once. `onPercent` receives its progress, 0 to 100. */
+export const runTool = (args, { scratch, signal, onPercent } = {}) =>
+  runProgram(wantedFiles()[0].dest, args, {
+    home: homeDir(),
+    scratch,
+    needsBytes: 1.2e9,
+    signal,
+    env: {
+      XDG_DATA_HOME: path.join(homeDir(), 'data'),
+      STORYTELLER_SCRATCH_DIR: scratch,
+    },
+    onText: (text) => {
       const m = text.match(/(\d{1,3})%(?![\s\S]*\d%)/)
       if (m) onPercent?.(Math.min(100, Number(m[1])))
-    }
-    child.stdout.on('data', onText)
-    child.stderr.on('data', onText)
-    child.once('error', (err) => {
-      signal?.removeEventListener('abort', kill)
-      reject(new ToolError('tool_failed', `could not start: ${err.message}`))
-    })
-    child.once('close', (code, sig) => {
-      signal?.removeEventListener('abort', kill)
-      if (signal?.aborted) return reject(signal.reason)
-      if (code === 0) return resolve()
-      const lines = tail
-        // eslint-disable-next-line no-control-regex
-        .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-        .split(/[\r\n]+/)
-        .filter((l) => l.trim() && !/%\s*\|/.test(l))
-      reject(
-        new ToolError(
-          'tool_failed',
-          `${args[0]} stopped (${sig || `code ${code}`}): ${lines.slice(-6).join(' ').slice(0, 600)}`,
-        ),
-      )
-    })
+    },
   })
-}

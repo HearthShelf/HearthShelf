@@ -1,4 +1,4 @@
-// Turns the aligner's output into HearthShelf's Read+Listen timings.
+// Turns the aligner's output into HearthShelf's Read with audio timings.
 //
 // The aligner works on its own copy of the EPUB, where every sentence is wrapped
 // in a tag with an id, and writes a small zip of JSON that says which id is

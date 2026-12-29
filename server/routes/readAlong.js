@@ -1,4 +1,4 @@
-// Read+Listen timings for the readers.
+// Read with audio timings for the readers.
 //
 //   GET /hs/readalong/:itemId -> { available: true, timings } or
 //                                { available: false, reason: 'none' | 'book_changed' }

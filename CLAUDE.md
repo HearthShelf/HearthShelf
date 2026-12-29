@@ -37,7 +37,7 @@ Full specs live in `docs/`. Read the relevant file when working on a specific ar
 - @docs/docker-setup.md - Dockerfile, nginx config, runtime env injection
 - @docs/database.md - HearthShelf's embedded SQLite store (settings sync, QuestGiver config/history)
 - `docs/data-lifecycle/` - Backups, restore, migration, merge, and per-user export: the full plan + specs (start at its README.md; data-domain registry rule for every new persisted feature lives in data-inventory.md)
-- `docs/read-listen.md` - Read+Listen: the one-click add, the downloaded aligner, and how timings are made
+- `docs/plugins.md` - Plugins an admin adds with one click: Read with audio (words light up) and Audio to text (ebooks written from audiobooks)
 - @docs/queue.md - Server-backed listening queue: /hs/queue, mode/rules-in-settings split, cross-device sync
 - @docs/settings-sync.md - Centralized cross-platform settings: per-key user_settings + connections tables, account/device scope, per-device opt-out (backend + core catalog built; clients not yet wired)
 - @docs/social-stats.md - Cross-user leaderboard + "finished by" via read-only ABS db; sharing privacy + admin default

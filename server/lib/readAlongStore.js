@@ -1,4 +1,4 @@
-// Read+Listen timings on disk: one JSON file per book under
+// Read with audio timings on disk: one JSON file per book under
 // QG_DATA_DIR/readalong/. They are made from the library (an ebook plus its
 // audiobook), so they can always be made again.
 //

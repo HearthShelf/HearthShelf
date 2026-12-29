@@ -40,9 +40,9 @@ RUN npm ci --omit=dev
 # what ships inside the AIO image. Dependabot (docker ecosystem) proposes bumps.
 FROM ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed AS abs
 
-# glibc and friends for the Read+Listen aligner (server/lib/readAlongTool.js), a
-# prebuilt program that cannot run on Alpine's musl. Kept in a folder of their
-# own and used only to start that program; about 6 MB. -L copies the libraries
+# glibc and friends for the plugins' programs (server/lib/pluginTool.js), which
+# are prebuilt and cannot run on Alpine's musl. Kept in a folder of their
+# own and used only to start them; about 6 MB. -L copies the libraries
 # themselves instead of the links to them.
 FROM debian:bookworm-slim AS glibc
 RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 libatomic1 && \

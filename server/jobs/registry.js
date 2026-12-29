@@ -11,6 +11,7 @@ import { runAbsFinishBackfill } from './absFinishBackfill.js'
 import { runQueueRecompute } from './queueRecompute.js'
 import { runClubAutoAdvance } from './clubAutoAdvance.js'
 import { runReadAlongSync } from './readAlongSync.js'
+import { runAudioText } from './audioText.js'
 import { runBackupJob } from '../lib/backup.js'
 import { getBackupConfig } from '../backupConfig.js'
 
@@ -101,14 +102,23 @@ export const JOBS = [
   },
   {
     id: 'read-along',
-    name: 'Read+Listen sync',
+    name: 'Read with audio',
     description:
-      'Lines up ebooks with their audiobooks so the words light up as they are read aloud. Does nothing until Read+Listen is added under Config > Read+Listen.',
+      'Lines up ebooks with their audiobooks so the words light up as they are read aloud. Does nothing until it is added under Config > Plugins.',
     // Hourly so a newly added book is picked up the same day; with nothing new
     // to do a run is one listing of the library.
     defaultIntervalMs: HOUR_MS,
     resumeAfterRestart: true,
     run: runReadAlongSync,
+  },
+  {
+    id: 'audio-text',
+    name: 'Audio to text',
+    description:
+      'Writes an ebook for audiobooks that have none by listening to them. Does nothing until it is added under Config > Plugins.',
+    defaultIntervalMs: 6 * HOUR_MS,
+    resumeAfterRestart: true,
+    run: runAudioText,
   },
   {
     id: 'hs-backup',

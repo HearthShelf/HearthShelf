@@ -1936,18 +1936,23 @@ export async function getActiveListeners(libraryItemIds = [], cutoffMs = 3 * 60 
 }
 
 // Items at least one person has started and not finished, most recently listened
-// first. [] when ABS's database is not mapped.
-export async function getInProgressItemIds() {
+// first, optionally only those listened to since a 'YYYY-MM-DD' day. [] when ABS's
+// database is not mapped.
+export async function getInProgressItemIds(since = '') {
   const c = await ensureClient()
   if (!c) return []
   try {
-    const res = await c.execute(`
+    const res = await c.execute({
+      sql: `
       SELECT li.id AS id, MAX(mp.updatedAt) AS at
       FROM mediaProgresses mp
       JOIN libraryItems li ON li.mediaId = mp.mediaItemId AND li.mediaType = 'book'
       WHERE mp.mediaItemType = 'book' AND mp.isFinished = 0 AND mp.currentTime > 0
+        AND mp.updatedAt >= ?
       GROUP BY li.id ORDER BY at DESC
-    `)
+    `,
+      args: [since],
+    })
     return res.rows.map((r) => String(r.id))
   } catch {
     return []

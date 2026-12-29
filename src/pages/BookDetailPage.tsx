@@ -12,6 +12,7 @@ import { useMediaProgress } from '@/hooks/useMediaProgress'
 import { useMarkFinished } from '@/hooks/useMarkFinished'
 import { usePlayer } from '@/hooks/usePlayer'
 import { usePlayerStore } from '@/store/playerStore'
+import { MakeEbookButton } from '@/components/library/MakeEbookButton'
 import { useAuthStore } from '@/store/authStore'
 import { useSettingsStore } from '@/store/settingsStore'
 import { formatDuration, formatTimestamp, stripHtml } from '@/lib/format'
@@ -108,6 +109,8 @@ export function BookDetailPage() {
   const setRating = useSetRating()
   const sessionItemId = usePlayerStore((s) => s.libraryItemId)
   const token = useAuthStore((s) => s.token)
+  const userType = useAuthStore((s) => s.user?.type)
+  const isAdmin = userType === 'admin' || userType === 'root'
   const extGoodreads = useSettingsStore((s) => s.externalLinkGoodreads)
   const extAudible = useSettingsStore((s) => s.externalLinkAudible)
   const extHardcover = useSettingsStore((s) => s.externalLinkHardcover)
@@ -425,6 +428,9 @@ export function BookDetailPage() {
               <button className="pill" onClick={() => navigate(`/reader/${data.id}`)}>
                 <Icon name="menu_book" /> Read
               </button>
+            )}
+            {isAdmin && !hasEbook && tracks.length > 0 && (
+              <MakeEbookButton itemId={data.id} onReady={() => void refetch()} onToast={show} />
             )}
             <AddToListMenu
               libraryItemId={data.id}

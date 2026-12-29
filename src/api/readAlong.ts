@@ -1,4 +1,4 @@
-// Read+Listen sentence timings (GET /hs/readalong/:itemId). Null when the book
+// Read with audio sentence timings (GET /hs/readalong/:itemId). Null when the book
 // has none, so the reader simply behaves as a plain reader.
 
 import { useAuthStore } from '@/store/authStore'
