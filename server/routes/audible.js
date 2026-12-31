@@ -130,7 +130,9 @@ function cacheSet(key, value) {
   cache.set(key, { at: Date.now(), value })
 }
 
-async function searchAudible(query, page, region) {
+// `strict` throws when Audible could not be asked, for callers that must tell
+// "no match" from "no answer".
+async function searchAudible(query, page, region, { strict = false } = {}) {
   const base = apiBase(region)
   const params = new URLSearchParams({
     keywords: query,
@@ -145,7 +147,7 @@ async function searchAudible(query, page, region) {
       signal: ctrl.signal,
       headers: { Accept: 'application/json' },
     })
-    if (!res.ok) return { results: [], totalResults: 0, page, hasMore: false }
+    if (!res.ok) throw new Error(`Audible answered ${res.status}`)
     const data = await res.json()
     const products = data?.products ?? []
     const totalResults = data?.total_results ?? 0
@@ -158,7 +160,8 @@ async function searchAudible(query, page, region) {
         results.length > 0 &&
         (totalResults > 0 ? totalResults > page * PAGE_SIZE : results.length >= PAGE_SIZE),
     }
-  } catch {
+  } catch (err) {
+    if (strict) throw err
     return { results: [], totalResults: 0, page, hasMore: false }
   } finally {
     clearTimeout(t)
@@ -200,9 +203,9 @@ function authorsOverlap(a, b) {
 // the books ABS already holds in this series; with none (or no author match at
 // all) this degrades to the old popularity vote rather than returning nothing,
 // keeping single-series libraries working exactly as before.
-export async function resolveSeriesAsin(name, region, ownedAuthors = []) {
+export async function resolveSeriesAsin(name, region, ownedAuthors = [], { strict = false } = {}) {
   const norm = name.trim().toLowerCase()
-  const { results } = await searchAudible(name, 1, region)
+  const { results } = await searchAudible(name, 1, region, { strict })
   const tally = new Map() // seriesAsin -> { title, asin, count, authorHits }
   for (const r of results) {
     if (!r.seriesAsin || !r.series) continue
@@ -270,7 +273,8 @@ function isPhantomRosterBook(book, books) {
 }
 
 // Fetch the child books of a series by its ASIN, ordered by series sequence.
-export async function fetchSeriesBooks(seriesAsin, region) {
+// `strict` as in searchAudible.
+export async function fetchSeriesBooks(seriesAsin, region, { strict = false } = {}) {
   const base = apiBase(region)
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), 15000)
@@ -280,7 +284,7 @@ export async function fetchSeriesBooks(seriesAsin, region) {
       `${base}/1.0/catalog/products/${encodeURIComponent(seriesAsin)}?response_groups=relationships`,
       { signal: ctrl.signal, headers: { Accept: 'application/json' } },
     )
-    if (!relRes.ok) return []
+    if (!relRes.ok) throw new Error(`Audible answered ${relRes.status}`)
     const relData = await relRes.json()
     const rels = (relData?.product?.relationships ?? []).filter(
       (r) => r.relationship_to_product === 'child' && r.asin,
@@ -295,7 +299,7 @@ export async function fetchSeriesBooks(seriesAsin, region) {
       signal: ctrl.signal,
       headers: { Accept: 'application/json' },
     })
-    if (!prodRes.ok) return []
+    if (!prodRes.ok) throw new Error(`Audible answered ${prodRes.status}`)
     const prodData = await prodRes.json()
     const products = prodData?.products ?? []
     const all = products.map((p) => ({
@@ -308,7 +312,8 @@ export async function fetchSeriesBooks(seriesAsin, region) {
     // Order by numeric sequence when available.
     mapped.sort((a, b) => (parseFloat(a.sequence) || 0) - (parseFloat(b.sequence) || 0))
     return mapped
-  } catch {
+  } catch (err) {
+    if (strict) throw err
     return []
   } finally {
     clearTimeout(t)

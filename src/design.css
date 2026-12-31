@@ -5894,6 +5894,15 @@
   overflow: hidden;
 }
 
+.tbl-wrap > .row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s4) 18px 0;
+}
+
 .tbl {
   width: 100%;
   border-collapse: collapse;

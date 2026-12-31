@@ -62,6 +62,8 @@ const between = (ms, signal) =>
       r()
     })
   })
+// This many failed lookups in a row means Audible is unreachable, not flaky.
+const MAX_FAILURES_IN_A_ROW = 5
 const PACING_MS = Number(process.env.HS_JOB_SERIES_PACING_MS || '250')
 
 export async function runSeriesRoster(logger, signal) {
@@ -85,6 +87,8 @@ export async function runSeriesRoster(logger, signal) {
 
   let resolved = 0
   let unresolved = 0
+  let failed = 0
+  let failedInARow = 0
   let i = 0
   for (const s of seriesList) {
     if (signal?.aborted) {
@@ -123,7 +127,7 @@ export async function runSeriesRoster(logger, signal) {
         continue
       }
 
-      const match = await resolveSeriesAsin(s.name, region, ownedAuthors)
+      const match = await resolveSeriesAsin(s.name, region, ownedAuthors, { strict: true })
       if (!match) {
         unresolved++
         await saveSeriesRoster({
@@ -135,7 +139,7 @@ export async function runSeriesRoster(logger, signal) {
         })
         logger.info(`[${i}/${seriesList.length}] ${s.name}: no Audible match`)
       } else {
-        const roster = await fetchSeriesBooks(match.asin, region)
+        const roster = await fetchSeriesBooks(match.asin, region, { strict: true })
         const books = stampOwned(roster, owned, s.name)
         const missing = books.filter((b) => b.owned === false).length
         await saveSeriesRoster({
@@ -151,9 +155,19 @@ export async function runSeriesRoster(logger, signal) {
           `[${i}/${seriesList.length}] ${s.name}: ${books.length} books, ${missing} not owned (${how})`,
         )
       }
+      failedInARow = 0
     } catch (err) {
-      unresolved++
-      logger.warn(`[${i}/${seriesList.length}] ${s.name}: ${String(err?.message ?? err)}`)
+      // Nothing is saved here, so the last good roster stays in place.
+      failed++
+      failedInARow++
+      logger.warn(
+        `[${i}/${seriesList.length}] ${s.name}: could not check, kept the saved list (${String(err?.message ?? err)})`,
+      )
+      if (failedInARow >= MAX_FAILURES_IN_A_ROW) {
+        throw new Error(
+          `Audible did not answer ${failedInARow} times in a row. Stopped and kept the saved lists.`,
+        )
+      }
     }
     logger.progress(i, seriesList.length)
     if (PACING_MS > 0 && i < seriesList.length) await between(PACING_MS, signal)
@@ -185,5 +199,6 @@ export async function runSeriesRoster(logger, signal) {
     logger.warn(`Could not link existing follows: ${String(err?.message ?? err)}`)
   }
 
-  return `Resolved ${resolved}, unresolved ${unresolved} of ${seriesList.length} series${linkNote}`
+  const failNote = failed > 0 ? `, could not check ${failed}` : ''
+  return `Resolved ${resolved}, unresolved ${unresolved} of ${seriesList.length} series${failNote}${linkNote}`
 }
