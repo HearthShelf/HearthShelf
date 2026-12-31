@@ -69,6 +69,21 @@ If you mount an `abs-config` volume that already has a root user, HearthShelf
 detects ABS is initialised, records that, and skips provisioning - it cannot
 recover your existing root password, so sign in with your existing ABS account.
 
+### AudiobookShelf 3 in the aio image
+
+- **Old API tokens stop working.** ABS 3 removed the per-user token that never
+  expired. Any script or add-on using one gets 401 until it is given an API key
+  (Config > API Keys). API keys made before the update keep working, and so do
+  HearthShelf's own connections, which already use them.
+- **ABS needs its web client to start**, even though nginx never serves it. It is
+  copied in with the rest of ABS and found through `REACT_CLIENT_PATH`.
+- **Going back works.** 2.39.0 to 3.0.1 changes no database tables, so an image
+  with 2.39.0 opens the same volumes. Accounts made on 3.x can still sign in there.
+  Take a backup first anyway: a later 3.x release may change the database.
+- **`/login` has two meanings.** nginx sends sign-in requests (POST) to ABS and
+  serves HearthShelf's page to a browser opening the address (GET). ABS 3 answers
+  that GET with a page of its own. This applies to the slim image too.
+
 ### Viewing nginx's logs
 
 nginx writes three plain files in this image, not symlinks to
