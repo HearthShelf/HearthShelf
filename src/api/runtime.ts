@@ -9,11 +9,7 @@ import type { HSMode, HSRuntimeInfo, RestoreSummary } from '@hearthshelf/core'
 export type { RestoreSummary }
 
 export type { HSMode }
-export type RuntimeConfig = HSRuntimeInfo & {
-  // The server's own OpenID sign-in leads to HearthShelf accounts. Absent on an
-  // older backend, which means show its button.
-  openIdIsHearthShelf?: boolean
-}
+export type RuntimeConfig = HSRuntimeInfo
 
 export interface InitAdminResult {
   // ABS bearer token for the freshly created admin, so the SPA can sign in

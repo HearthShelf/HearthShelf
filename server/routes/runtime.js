@@ -22,7 +22,6 @@ import { getMode, isAdmin } from '../lib/context.js'
 import { getProvisioning, setProvisioning } from '../lib/provisioning.js'
 import { getHostedConfig, setHostedConfig } from '../lib/hosted.js'
 import { remintServiceKey } from '../lib/serviceCredential.js'
-import { openIdIsHearthShelf } from '../lib/openIdProvider.js'
 import { appLog } from '../lib/appLog.js'
 import { detectPublicIp } from '../lib/hsdirect.js'
 import { getServerId, getServerName, setServerName } from '../db.js'
@@ -384,9 +383,6 @@ export async function handleRuntime(req, res, url, ctx) {
     // alone without unpairing. True when never chosen, so nothing changes for an
     // existing paired box.
     hostedLoginEnabled: hosted?.loginButtonEnabled ?? true,
-    // The server's own OpenID sign-in leads to HearthShelf accounts too, so the
-    // sign-in page can show one button instead of two for the same account.
-    openIdIsHearthShelf: await openIdIsHearthShelf(),
   })
   return true
 }
