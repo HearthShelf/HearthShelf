@@ -6,6 +6,7 @@ import {
   deleteCollection,
   updateCollection,
   addBooksToCollection,
+  libraryDownloadUrl,
   libraryKeys,
 } from '@/api/libraries'
 import { RenameModal } from '@/components/common/RenameModal'
@@ -82,9 +83,24 @@ function CollectionDetail({ collection }: { collection: ABSCollection }) {
           <Icon name="edit" /> Edit
         </button>
         <Dropdown icon="more_horiz" label="">
-          <MItem icon="rss_feed" label="Open RSS feed" />
-          <MItem icon="download" label="Download" />
-          <div className="mp-sep" />
+          {books.length > 0 && (
+            <>
+              <MItem
+                icon="download"
+                label="Download"
+                onClick={() =>
+                  window.open(
+                    libraryDownloadUrl(
+                      collection.libraryId,
+                      books.map((b) => b.id),
+                    ),
+                    '_blank',
+                  )
+                }
+              />
+              <div className="mp-sep" />
+            </>
+          )}
           <MItem icon="delete" label="Delete collection" danger onClick={() => void onDelete()} />
         </Dropdown>
       </div>

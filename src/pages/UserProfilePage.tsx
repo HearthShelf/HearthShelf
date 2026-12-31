@@ -306,7 +306,7 @@ export function UserProfilePage() {
     refetchInterval: 60_000,
   })
 
-  const openBook = (itemId: string) => navigate(`/item/${itemId}`)
+  const openBook = (itemId: string) => navigate(`/book/${itemId}`)
 
   if (isLoading) {
     return (
