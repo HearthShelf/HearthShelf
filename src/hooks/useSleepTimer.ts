@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useEffect } from 'react'
+import { create } from 'zustand'
 import { usePlayerStore } from '@/store/playerStore'
 import { useSettingsStore } from '@/store/settingsStore'
 import { getAudioElement } from '@/lib/audioRef'
+import { inQuietHours } from '@/lib/quietHours'
 
 export type SleepTab = 'duration' | 'chapter' | 'time'
 type StopAt = 'start' | 'end'
@@ -34,11 +36,6 @@ export interface SleepCtl {
   setFade: (v: boolean) => void
   fadeLen: number
   setFadeLen: (v: number) => void
-  // auto-sleep banner context
-  auto: boolean
-  autoDur: number
-  autoStart: string
-  autoEnd: string
 }
 
 function clockLabel(addSeconds: number): string {
@@ -46,131 +43,170 @@ function clockLabel(addSeconds: number): string {
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
-// The client-only sleep timer. Drives three stop modes and a stop sequence
-// (rewind / fade / chime) using the player + settings stores and the shared
-// <audio> element. Defaults for the stop behaviours come from Settings.
+// One timer for the whole app: the player bar, the full player and the phone
+// player all show and control the same one, and it outlives each of them.
+interface SleepState {
+  tab: SleepTab
+  deadline: number | null // epoch ms
+  left: number
+  eoc: { idx: number; at: StopAt } | null
+  // When the listener last turned a timer off, so quiet hours don't start
+  // another one straight away.
+  turnedOffAt: number
+}
+const useSleepStore = create<SleepState>(() => ({
+  tab: 'duration',
+  deadline: null,
+  left: 0,
+  eoc: null,
+  turnedOffAt: 0,
+}))
+
+const startCountdown = (seconds: number) =>
+  useSleepStore.setState({
+    deadline: Date.now() + seconds * 1000,
+    left: seconds,
+    eoc: null,
+    turnedOffAt: 0,
+  })
+const clearTimer = () => useSleepStore.setState({ deadline: null, left: 0, eoc: null })
+
+const TURNED_OFF_MS = 12 * 60 * 60 * 1000
+
+function maybeStartAuto() {
+  const s = useSettingsStore.getState()
+  const timer = useSleepStore.getState()
+  if (!s.autoSleep || timer.deadline !== null || timer.eoc) return
+  if (!inQuietHours(new Date(), s.autoSleepStart, s.autoSleepEnd)) {
+    useSleepStore.setState({ turnedOffAt: 0 })
+    return
+  }
+  if (Date.now() - timer.turnedOffAt < TURNED_OFF_MS) return
+  startCountdown(s.autoSleepDur * 60)
+}
+
+let fade: number | undefined
+
+// The stop sequence: fade, then rewind, then pause.
+function fireStop() {
+  clearTimer()
+  // Already paused: rewinding now would only lose the listener's place.
+  if (!usePlayerStore.getState().isPlaying) return
+  const s = useSettingsStore.getState()
+  const finish = () => {
+    const { currentTime, chapters, volume, seek, setPlaying } = usePlayerStore.getState()
+    if (s.sleepRewindSec > 0) {
+      const back = Math.max(0, currentTime - s.sleepRewindSec)
+      const cur = s.chapterBarrier ? chapters.find((c) => currentTime < c.end) : undefined
+      seek(cur ? Math.max(cur.start, back) : back)
+    }
+    setPlaying(false)
+    const el = getAudioElement()
+    if (el) el.volume = volume
+  }
+  if (!s.sleepFade || !getAudioElement()) {
+    finish()
+    return
+  }
+  const steps = Math.max(1, s.sleepFadeLen)
+  let elapsed = 0
+  window.clearInterval(fade)
+  fade = window.setInterval(() => {
+    elapsed += 1
+    const { isPlaying, volume } = usePlayerStore.getState()
+    // Re-read the element on every step: a multi-track book can hand playback to
+    // the next track's element while the fade is running.
+    const el = getAudioElement()
+    if (!isPlaying) {
+      window.clearInterval(fade)
+      if (el) el.volume = volume
+      return
+    }
+    if (el) el.volume = Math.max(0, volume * (1 - elapsed / steps))
+    if (elapsed >= steps) {
+      window.clearInterval(fade)
+      finish()
+    }
+  }, 1000)
+}
+
+/** Runs the timer. Mounted once, in AppShell. */
+export function useSleepTimerEngine() {
+  const isPlaying = usePlayerStore((s) => s.isPlaying)
+  const running = useSleepStore((s) => s.deadline !== null)
+  const eoc = useSleepStore((s) => s.eoc)
+
+  useEffect(() => {
+    if (isPlaying) maybeStartAuto()
+  }, [isPlaying])
+
+  useEffect(() => {
+    if (!running) return
+    const id = window.setInterval(() => {
+      const { deadline } = useSleepStore.getState()
+      if (deadline === null) return
+      const left = Math.round((deadline - Date.now()) / 1000)
+      if (left <= 0) fireStop()
+      else useSleepStore.setState({ left })
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [running])
+
+  // Chapter mode: stop when playback crosses the target.
+  useEffect(() => {
+    if (!eoc) return
+    return usePlayerStore.subscribe((p, prev) => {
+      if (p.libraryItemId !== prev.libraryItemId) {
+        // The target went with the old book. Stop if that book just played out,
+        // rather than run on into the next one.
+        const playedOut = prev.duration > 0 && prev.duration - prev.currentTime < 30
+        if (playedOut && p.libraryItemId) fireStop()
+        else clearTimer()
+        return
+      }
+      const target = p.chapters[eoc.idx]
+      if (target && p.currentTime >= (eoc.at === 'start' ? target.start : target.end)) fireStop()
+    })
+  }, [eoc])
+}
+
+/** The sleep timer as the player surfaces show and control it. */
 export function useSleepTimer(): SleepCtl {
   const chapters = usePlayerStore((s) => s.chapters)
   const currentTime = usePlayerStore((s) => s.currentTime)
-  const setPlaying = usePlayerStore((s) => s.setPlaying)
-  const seek = usePlayerStore((s) => s.seek)
-
   const s = useSettingsStore()
   const set = s.set
+  const { tab, left, eoc, deadline } = useSleepStore()
 
-  const [tab, setTab] = useState<SleepTab>('duration')
-  const [left, setLeft] = useState(0) // duration/time countdown seconds
-  const [eoc, setEoc] = useState<{ idx: number; at: StopAt } | null>(null)
-  const tickRef = useRef<number | null>(null)
-
-  const sleeping = left > 0
-  const active = sleeping || eoc !== null
-
-  // Current chapter index for the chapter-mode default selection.
+  const sleeping = deadline !== null
   let curIdx = chapters.findIndex((c) => currentTime < c.end)
   if (curIdx === -1) curIdx = Math.max(0, chapters.length - 1)
 
-  // The actual stop sequence: optional chime warning (handled in tick), then
-  // rewind, then fade-or-cut, then pause.
-  const fireStop = useCallback(() => {
-    // Re-read the element on every step: a multi-track book can hand playback to
-    // the next track's element while the fade is running.
-    const audio = getAudioElement()
-    const finish = () => {
-      const el = getAudioElement()
-      if (s.sleepRewindSec > 0) {
-        const back = Math.max(0, usePlayerStore.getState().currentTime - s.sleepRewindSec)
-        if (s.chapterBarrier) {
-          const cur = chapters.find((c) => usePlayerStore.getState().currentTime < c.end)
-          seek(cur ? Math.max(cur.start, back) : back)
-        } else {
-          seek(back)
-        }
-      }
-      setPlaying(false)
-      if (el) el.volume = usePlayerStore.getState().volume
-    }
-    if (s.sleepFade && audio) {
-      const steps = Math.max(1, s.sleepFadeLen)
-      const startVol = usePlayerStore.getState().volume
-      let elapsed = 0
-      const fade = window.setInterval(() => {
-        elapsed += 1
-        const el = getAudioElement()
-        if (el) el.volume = Math.max(0, startVol * (1 - elapsed / steps))
-        if (elapsed >= steps) {
-          window.clearInterval(fade)
-          finish()
-        }
-      }, 1000)
-    } else {
-      finish()
-    }
-  }, [s.sleepRewindSec, s.sleepFade, s.sleepFadeLen, s.chapterBarrier, chapters, seek, setPlaying])
-
-  // Countdown tick for duration / time modes.
-  useEffect(() => {
-    if (!sleeping) return
-    tickRef.current = window.setInterval(() => {
-      setLeft((l) => {
-        if (l <= 1) {
-          fireStop()
-          return 0
-        }
-        return l - 1
-      })
-    }, 1000)
-    return () => {
-      if (tickRef.current) window.clearInterval(tickRef.current)
-    }
-  }, [sleeping, fireStop])
-
-  // Chapter-mode stop: watch position and stop when we cross the target.
-  useEffect(() => {
-    if (!eoc) return
-    const target = chapters[eoc.idx]
-    if (!target) return
-    const stopAt = eoc.at === 'start' ? target.start : target.end
-    if (currentTime >= stopAt) {
-      setEoc(null)
-      fireStop()
-    }
-  }, [eoc, currentTime, chapters, fireStop])
-
-  const endsAt = sleeping ? clockLabel(left) : eoc ? `ch ${eoc.idx + 1} ${eoc.at}` : ''
-
   return {
     tab,
-    setTab,
-    active,
+    setTab: (next) => useSleepStore.setState({ tab: next }),
+    active: sleeping || eoc !== null,
     sleeping,
     left,
-    endsAt,
+    endsAt: sleeping ? clockLabel(left) : eoc ? `ch ${eoc.idx + 1} ${eoc.at}` : '',
     curIdx,
     bounds: chapters,
     eoc,
-    setDuration: (mins) => {
-      setEoc(null)
-      setLeft(mins * 60)
-    },
-    setChapter: (idx, at) => {
-      setLeft(0)
-      setEoc({ idx, at })
-    },
+    setDuration: (mins) => startCountdown(mins * 60),
+    setChapter: (idx, at) =>
+      useSleepStore.setState({ deadline: null, left: 0, eoc: { idx, at }, turnedOffAt: 0 }),
     setClock: (hhmm) => {
       if (!hhmm) return
       const [h, m] = hhmm.split(':').map(Number)
-      const now = new Date()
       const target = new Date()
       target.setHours(h, m, 0, 0)
-      if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1)
-      setEoc(null)
-      setLeft(Math.round((target.getTime() - now.getTime()) / 1000))
+      if (target.getTime() <= Date.now()) target.setDate(target.getDate() + 1)
+      startCountdown(Math.round((target.getTime() - Date.now()) / 1000))
     },
-    addTime: (mins) => setLeft((l) => l + mins * 60),
+    addTime: (mins) => startCountdown(Math.max(0, left) + mins * 60),
     cancel: () => {
-      setLeft(0)
-      setEoc(null)
+      clearTimer()
+      useSleepStore.setState({ turnedOffAt: Date.now() })
     },
     rewindSec: s.sleepRewindSec,
     setRewindSec: (v) => set('sleepRewindSec', v),
@@ -181,9 +217,5 @@ export function useSleepTimer(): SleepCtl {
     setFade: (v) => set('sleepFade', v),
     fadeLen: s.sleepFadeLen,
     setFadeLen: (v) => set('sleepFadeLen', v),
-    auto: s.autoSleep,
-    autoDur: s.autoSleepDur,
-    autoStart: s.autoSleepStart,
-    autoEnd: s.autoSleepEnd,
   }
 }

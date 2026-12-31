@@ -841,7 +841,8 @@ export function SettingsPage() {
                   libraries.map((lib) => {
                     const own = s.librarySpeeds[lib.id]
                     const presets = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
-                    const values = own != null && !presets.includes(own) ? [...presets, own] : presets
+                    const values =
+                      own != null && !presets.includes(own) ? [...presets, own] : presets
                     return (
                       <SetRow
                         key={lib.id}
@@ -905,8 +906,8 @@ export function SettingsPage() {
                   }
                 />
                 <SetRow
-                  title="Chapter barrier"
-                  desc="Stop playback at the end of each chapter instead of rolling on."
+                  title="Stay within the chapter"
+                  desc="When the sleep timer rewinds, don't cross back into the previous chapter."
                   control={
                     <Toggle
                       on={s.chapterBarrier}
