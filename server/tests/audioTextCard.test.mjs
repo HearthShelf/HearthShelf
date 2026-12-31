@@ -9,7 +9,7 @@ const data = await fs.mkdtemp(path.join(os.tmpdir(), 'hs-card-'))
 process.env.QG_DATA_DIR = data
 const { cardFiles, cardProblem, chooseDevice, readCard } = await import('../lib/audioTextCard.js')
 const { pieces } = await import('../lib/audioTextAudio.js')
-const { readResult } = await import('../lib/audioTextTool.js')
+const { carryOn, readResult } = await import('../lib/audioTextTool.js')
 const { closeDb } = await import('../db.js')
 test.after(async () => {
   closeDb()
@@ -48,6 +48,28 @@ test('a result with impossible numbers and unknown sounds is still read', () => 
   const line =
     '{"text": "My nan, she<unk>", "timestamps": [0.1, 0.2, 30.00], "tokens":[" My", " nan,", "<unk>"], "ys_log_probs": [-0.1, nan, -inf], "words": []}'
   assert.deepEqual(readResult(line), { tokens: [' My', ' nan,'], timestamps: [0.1, 0.2] })
+})
+
+test('a crash part of the way goes on from there, a crash at the start does not', async () => {
+  const crash = () => Object.assign(new Error('stopped (SIGSEGV)'), { crashed: true })
+  const run = async (perRun, failWith = crash) => {
+    const seen = []
+    let restarts = 0
+    const once = async (wavs, { onResult }) => {
+      const n = Math.min(perRun, wavs.length)
+      for (let i = 0; i < n; i++) onResult(i, wavs[i])
+      if (n < wavs.length) throw failWith()
+    }
+    const error = await carryOn(once, ['a', 'b', 'c', 'd', 'e'], {
+      onResult: (i, r) => seen.push(`${i}${r}`),
+      onRestart: () => restarts++,
+    }).catch((err) => err)
+    return { seen: seen.join(' '), restarts, failed: !!error }
+  }
+  assert.deepEqual(await run(2), { seen: '0a 1b 2c 3d 4e', restarts: 2, failed: false })
+  assert.deepEqual(await run(0), { seen: '', restarts: 0, failed: true })
+  const other = await run(2, () => new Error('no memory'))
+  assert.deepEqual(other, { seen: '0a 1b', restarts: 0, failed: true })
 })
 
 test('everything the card needs is pinned', () => {

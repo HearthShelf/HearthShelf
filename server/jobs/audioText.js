@@ -118,7 +118,18 @@ const underWay = () => [...active.values()].map(({ book }) => named(book))
 
 // --- one book -----------------------------------------------------------------
 
-async function listen({ device, tracks, work, key, book, signal, share, onStart, onProgress }) {
+async function listen({
+  device,
+  tracks,
+  work,
+  key,
+  book,
+  signal,
+  share,
+  onStart,
+  onProgress,
+  onRestart,
+}) {
   const dir = path.join(work, 'pieces')
   await fs.mkdir(dir, { recursive: true })
   const at = (await loadPartial(book.id, key)) ?? { words: [], track: 0, bytes: 0, sec: 0 }
@@ -142,6 +153,7 @@ async function listen({ device, tracks, work, key, book, signal, share, onStart,
           scratch: work,
           signal: AbortSignal.any([signal, stopped.signal]),
           share: share(),
+          onRestart,
           onResult: (i, result) => {
             const piece = batch[i]
             at.words.push(...wordsFrom(result, piece.at))
@@ -206,7 +218,17 @@ async function listen({ device, tracks, work, key, book, signal, share, onStart,
 const readItem = (id, token, signal) =>
   absGet(token, `/api/items/${encodeURIComponent(id)}?expanded=1`, signal)
 
-async function processBook({ book, device, token, signal, share, step, onStart, onAudio }) {
+async function processBook({
+  book,
+  device,
+  token,
+  signal,
+  share,
+  step,
+  onStart,
+  onAudio,
+  onRestart,
+}) {
   const item = await readItem(book.id, token, signal)
   if (item.media?.ebookFile) return null
   if (item.isFile) {
@@ -237,6 +259,7 @@ async function processBook({ book, device, token, signal, share, step, onStart, 
         step('listening', Math.min(99, Math.floor((sec / durationSec) * 100)))
         onAudio(added)
       },
+      onRestart,
     })
     if (words.length < (durationSec / 3600) * MIN_WORDS_PER_HOUR) {
       throw new BookError('no_speech', `Only ${words.length} words were heard`)
@@ -324,6 +347,10 @@ export async function runAudioText(logger, signal = new AbortController().signal
       onStart: (percent) =>
         logger.info(`${book.title}: ${percent ? `going on from ${percent}%` : 'started'}`),
       onAudio: (sec) => (timed.audioSec += sec),
+      onRestart: () =>
+        logger.warn(
+          `${book.title}: the program crashed at ${entry.percent ?? 0}%, starting it again`,
+        ),
     })
       .then(async (done) => {
         await dropPartial(book.id)

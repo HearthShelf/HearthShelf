@@ -164,10 +164,48 @@ const processorProgram = () => ({
   tokens: modelFile('tokens.txt'),
 })
 
+// NVIDIA's driver sometimes reads a little past the end of what it is given. That is
+// harmless until the end is also the edge of the program's memory, where it crashes:
+// about once in 20 minutes with the layout Linux picks by itself. One stretch of
+// memory with 64 MB to spare after it keeps everything away from the edge. Blocks of
+// 32 MB and up stay apart, so what loading the model took is given back.
+const CARD_ENV = {
+  GLIBC_TUNABLES: [
+    'glibc.malloc.arena_max=1',
+    `glibc.malloc.top_pad=${64 * 2 ** 20}`,
+    `glibc.malloc.trim_threshold=${256 * 2 ** 20}`,
+    `glibc.malloc.mmap_threshold=${32 * 2 ** 20}`,
+  ].join(':'),
+}
+
 /** Write out each WAV file. `onResult(i, { tokens, timestamps })` is called for each,
  *  in the order given, as soon as it is done. `share` is how many of these are
  *  running at once. Whatever goes wrong on a graphics card is a ToolError 'card'. */
-export async function transcribe(wavs, { device, scratch, signal, share = 1, onResult }) {
+export const transcribe = (wavs, options) => carryOn(runOnce, wavs, options)
+
+/** Run `once` over `wavs`. When the program crashes part of the way, start it again
+ *  with the ones that are left; a crash without a single result is a real failure. */
+export async function carryOn(once, wavs, { onResult, onRestart, ...options }) {
+  let done = 0
+  for (;;) {
+    const from = done
+    try {
+      return await once(wavs.slice(from), {
+        ...options,
+        onResult: (i, result) => {
+          done = from + i + 1
+          onResult(from + i, result)
+        },
+      })
+    } catch (err) {
+      if (!err.crashed || done === from || options.signal?.aborted) throw err
+      if (done === wavs.length) return
+      onRestart?.(err)
+    }
+  }
+}
+
+async function runOnce(wavs, { device, scratch, signal, share = 1, onResult }) {
   const card = device === 'gpu'
   const { exe, libs, model, tokens } = card ? cardProgram(cardDir()) : processorProgram()
   // Half the threads: the other half of each core adds little and is left for playback.
@@ -201,6 +239,7 @@ export async function transcribe(wavs, { device, scratch, signal, share = 1, onR
       scratch,
       signal: signal ? AbortSignal.any([signal, gaveUp.signal]) : gaveUp.signal,
       libs,
+      env: card ? CARD_ENV : {},
       onText: (text) => {
         if (!card || done) return
         said = (said + text).slice(-3000)
@@ -221,6 +260,8 @@ export async function transcribe(wavs, { device, scratch, signal, share = 1, onR
     }
   } catch (err) {
     if (!card || signal?.aborted) throw err
-    throw new ToolError('card', `The graphics card could not do it: ${err.message}`)
+    const failure = new ToolError('card', `The graphics card could not do it: ${err.message}`)
+    failure.crashed = err.crashed
+    throw failure
   }
 }

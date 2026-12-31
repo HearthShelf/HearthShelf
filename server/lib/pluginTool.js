@@ -315,12 +315,13 @@ export function runProgram(
         .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
         .split(/[\r\n]+/)
         .filter((l) => l.trim() && !/%\s*\|/.test(l))
-      reject(
-        new ToolError(
-          'tool_failed',
-          `stopped (${sig || `code ${code}`}): ${lines.slice(-6).join(' ').slice(0, 600)}`,
-        ),
+      const err = new ToolError(
+        'tool_failed',
+        `stopped (${sig || `code ${code}`}): ${lines.slice(-6).join(' ').slice(0, 600)}`,
       )
+      // It broke by itself. Not SIGKILL: that is what running out of memory looks like.
+      err.crashed = ['SIGSEGV', 'SIGBUS', 'SIGABRT'].includes(sig)
+      reject(err)
     })
   })
 }
