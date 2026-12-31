@@ -23,12 +23,14 @@ import type { ABSChapter, ABSLibraryItemDetail } from '@/api/types'
 // Auto-advance is owned by useQueueAdvance (wired into AudioEngine); this screen
 // only reflects queue state - it never advances playback itself.
 
-type ActionKey = 'chapters' | 'speed' | 'sleep' | 'readalong' | 'recent' | 'details' | 'addlist'
+type ActionKey =
+  'chapters' | 'speed' | 'sleep' | 'readalong' | 'notes' | 'recent' | 'details' | 'addlist'
 const MP_ACTIONS: ActionKey[] = [
   'chapters',
   'speed',
   'sleep',
   'readalong',
+  'notes',
   'recent',
   'details',
   'addlist',
@@ -207,6 +209,7 @@ interface MobilePlayerProps {
   seek: (sec: number) => void
   minimize: () => void
   onToast: (msg: string) => void
+  onNotes: () => void
   /** Reader avatars drawn along the book bar (co-readers). */
   readerMarkers?: ReactNode
   /** Social card shown under the transport controls. */
@@ -229,6 +232,7 @@ export function MobilePlayer({
   seek,
   minimize,
   onToast,
+  onNotes,
   readerMarkers,
   socialCard,
 }: MobilePlayerProps) {
@@ -380,6 +384,14 @@ export function MobilePlayer({
         setSheet(null)
         if (timings) setBookInPlayer(!bookInPlayer)
         else navigate(`/reader/${libraryItemId}`)
+      },
+    },
+    notes: {
+      icon: 'forum',
+      label: 'Notes',
+      on: () => {
+        setSheet(null)
+        onNotes()
       },
     },
     recent: { icon: 'history', label: 'Recent', on: () => setSheet('recent') },

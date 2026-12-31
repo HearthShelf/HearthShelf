@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { usePlayerStore } from '@/store/playerStore'
 import { useAuthStore } from '@/store/authStore'
 import { useSettingsStore } from '@/store/settingsStore'
@@ -48,6 +49,7 @@ interface PopToast {
 export function NotePopWatcher() {
   const token = useAuthStore((s) => s.token)
   const requestClub = usePlayerStore((s) => s.requestClub)
+  const navigate = useNavigate()
   const [toast, setToast] = useState<PopToast | null>(null)
 
   // The active club (mine, whose current book is the playing item) + its stubs.
@@ -73,7 +75,10 @@ export function NotePopWatcher() {
       clubRef.current = active.id
       seenRef.current = loadSeen(active.id)
       seenOrderRef.current = [...seenRef.current]
-      const detail = await getClub({ clubId: active.id, position: usePlayerStore.getState().currentTime })
+      const detail = await getClub({
+        clubId: active.id,
+        position: usePlayerStore.getState().currentTime,
+      })
       if (cancelled) return
       stubsRef.current = detail.notes.locked
     })()
@@ -153,6 +158,7 @@ export function NotePopWatcher() {
 
   const openClub = () => {
     requestClub(toast.clubId)
+    navigate('/player')
     setToast(null)
   }
 

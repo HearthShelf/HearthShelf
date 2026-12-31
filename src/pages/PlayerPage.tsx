@@ -544,26 +544,66 @@ export function PlayerPage() {
     return () => document.removeEventListener('keydown', onKey)
   }, [togglePlaying, seek, pos, duration, skipBack, skipFwd])
 
-  if (!sessionId || !libraryItemId || !title) {
-    return (
-      <div className="page fade-in cozy-page">
-        <div
-          className="cozy-bg"
-          aria-hidden="true"
-          style={{ backgroundImage: `url("${cozyHearth}")` }}
+  // On a phone, and with nothing playing, clubs and notes fill the screen.
+  const socialOverlay =
+    panel === 'club' && openClubId ? (
+      <div className="p-social">
+        <ClubPanel
+          clubId={openClubId}
+          playingItemId={libraryItemId}
+          playingPosition={pos}
+          playingChapters={chapters}
+          scrollToNoteId={focusNoteId}
+          onClose={() => {
+            setPanel(null)
+            setFocusNoteId(null)
+          }}
+          onSeek={(sec) => seek(Math.max(0, Math.min(duration, sec)))}
         />
-        <div className="cozy-veil" aria-hidden="true" />
-        <div className="cozy-empty">
-          <div className="eyebrow">By the hearth</div>
-          <h1 className="cozy-h">Nothing playing</h1>
-          <p className="cozy-sub">
-            The fire's lit and the chair's yours. Pull something off the shelf and settle in.
-          </p>
-          <button className="btn btn-primary" onClick={() => navigate('/library')}>
-            <Icon name="auto_stories" fill /> Browse the library
-          </button>
+      </div>
+    ) : pop === 'notes' && me && libraryItemId ? (
+      <div className="p-social">
+        <div className="pp-inner">
+          <NotesPop
+            libraryItemId={libraryItemId}
+            chapters={chapters}
+            meId={me.id}
+            position={pos}
+            finished={finishedHere}
+            scrollToNoteId={focusNoteId}
+            onClose={() => {
+              setPop(null)
+              setFocusNoteId(null)
+            }}
+            onSeek={(sec) => seek(Math.max(0, Math.min(duration, sec)))}
+          />
         </div>
       </div>
+    ) : null
+
+  if (!sessionId || !libraryItemId || !title) {
+    return (
+      <>
+        {socialOverlay}
+        <div className="page fade-in cozy-page">
+          <div
+            className="cozy-bg"
+            aria-hidden="true"
+            style={{ backgroundImage: `url("${cozyHearth}")` }}
+          />
+          <div className="cozy-veil" aria-hidden="true" />
+          <div className="cozy-empty">
+            <div className="eyebrow">By the hearth</div>
+            <h1 className="cozy-h">Nothing playing</h1>
+            <p className="cozy-sub">
+              The fire's lit and the chair's yours. Pull something off the shelf and settle in.
+            </p>
+            <button className="btn btn-primary" onClick={() => navigate('/library')}>
+              <Icon name="auto_stories" fill /> Browse the library
+            </button>
+          </div>
+        </div>
+      </>
     )
   }
 
@@ -588,6 +628,7 @@ export function PlayerPage() {
           seek={seek}
           minimize={() => navigate(-1)}
           onToast={setToast}
+          onNotes={() => setPop('notes')}
           readerMarkers={
             showCoReaders ? (
               <ReaderProgressMarkers readers={coReaders} label="Other readers' progress" />
@@ -600,11 +641,15 @@ export function PlayerPage() {
                 libraryItemId={libraryItemId}
                 bookTitle={title ?? ''}
                 onToast={setToast}
-                onClubCreated={() => navigate(`/book/${libraryItemId}`)}
+                onClubCreated={(club) => {
+                  setOpenClubId(club.id)
+                  setPanel('club')
+                }}
               />
             ) : null
           }
         />
+        {socialOverlay}
         {toast && (
           <div className="p-toast">
             <Icon name="check_circle" fill /> {toast}
@@ -693,7 +738,9 @@ export function PlayerPage() {
         usePlayerStore.getState().setSyncError(false)
         setToast('Synced')
       })
-      .catch(() => setToast('Still offline — your position is saved locally'))
+      .catch(() =>
+        setToast("Couldn't save your place. Keep this page open and it tries again as you listen."),
+      )
   }
 
   return (

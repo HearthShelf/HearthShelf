@@ -3672,6 +3672,11 @@
   animation: toastIn 0.2s ease both;
 }
 
+.app.has-mobile-nav .p-toast,
+.app.has-mobile-nav .note-pop-toast {
+  z-index: 90;
+}
+
 .p-toast .ms {
   font-size: 17px;
   color: var(--accent);
@@ -3909,6 +3914,37 @@
   flex-direction: column;
   padding: var(--s5);
   animation: panelIn 0.4s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+/* Club chat or notes over the phone player, or with nothing playing. */
+.p-social {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  justify-content: center;
+  background: var(--c-high);
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+
+.app:not(.has-mobile-nav) .p-social {
+  left: 248px;
+}
+
+.p-social .pp-inner {
+  position: static;
+  width: 100%;
+  max-width: 640px;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.p-social .pop-scroll {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
 }
 
 .pp-head {
@@ -10938,6 +10974,9 @@ select.fld {
   }
   .app-glow {
     inset: 0 0 auto 200px;
+  }
+  .app:not(.has-mobile-nav) .p-social {
+    left: 200px;
   }
   .playbar {
     left: 200px;
