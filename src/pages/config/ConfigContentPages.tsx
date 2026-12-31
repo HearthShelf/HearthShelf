@@ -552,7 +552,12 @@ function AuthForm({ settings }: { settings: ABSAuthSettings }) {
           <Icon name="key" style={{ color: 'var(--text-muted)' }} />
           <div className="cl-meta" style={{ flex: 1 }}>
             <div className="cl-t">OpenID Connect</div>
-            <div className="cl-d">Single sign-on through an identity provider.</div>
+            <div className="cl-d">
+              Single sign-on through an identity provider.
+              {openidOn && paired && hostedLoginOn && runtime?.openIdIsHearthShelf
+                ? ' Yours is HearthShelf, so the sign-in page shows only the HearthShelf accounts button.'
+                : ''}
+            </div>
           </div>
           <button
             className={openidOn ? 'toggle on' : 'toggle'}

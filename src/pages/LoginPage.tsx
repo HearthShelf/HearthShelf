@@ -64,8 +64,11 @@ export function LoginPage() {
   // downstream (ABS OIDC returns an ABS session token, hosted connect returns a
   // per-user ABS API key, and resolveContext validates either against ABS
   // /api/me), so the only real objection was two unlabelled buttons looking
-  // alike. They're captioned below instead of one hiding the other.
-  const openIdEnabled = status?.authMethods?.includes('openid') ?? false
+  // alike. They're captioned below instead of one hiding the other, unless the
+  // server's provider IS HearthShelf: then both ask for the same account.
+  const openIdEnabled =
+    (status?.authMethods?.includes('openid') ?? false) &&
+    !(hostedSsoUrl && runtime?.openIdIsHearthShelf)
   const openIdLabel = status?.authFormData?.authOpenIDButtonText || 'Sign in with OpenID'
 
   // ABS can deactivate password login (authActiveAuthMethods, edited on
