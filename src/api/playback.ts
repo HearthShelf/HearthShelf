@@ -83,7 +83,7 @@ interface SyncPayload {
 // Periodic progress sync during playback. Returns void - the body is ignored.
 export async function syncSession(sessionId: string, payload: SyncPayload): Promise<void> {
   const token = useAuthStore.getState().token
-  await fetch(`${BASE}/api/session/${sessionId}/sync`, {
+  const res = await fetch(`${BASE}/api/session/${sessionId}/sync`, {
     method: 'POST',
     keepalive: true,
     headers: {
@@ -92,6 +92,7 @@ export async function syncSession(sessionId: string, payload: SyncPayload): Prom
     },
     body: JSON.stringify(payload),
   })
+  if (!res.ok) throw new Error(`Sync failed (${res.status})`)
 }
 
 // Close the session (on stop / unload). Final position is persisted.
