@@ -4,7 +4,10 @@ name: Dependabot auto-merge
 # automatically; major updates are left for manual review (breaking-change risk).
 # The CI gate is enforced in-workflow (waits for the CI run to succeed), so it
 # works even without branch-protection required checks.
-on: pull_request_target
+#
+# Uses pull_request, not pull_request_target: GitHub blocks the latter on public
+# repos by default. Dependabot runs still get the write access asked for below.
+on: pull_request
 
 permissions:
   contents: write
@@ -46,8 +49,19 @@ jobs:
           timeoutSeconds: 1800
           intervalSeconds: 15
 
+      - name: Wait for server tests to pass
+        if: steps.gate.outputs.eligible == 'true'
+        uses: fountainhead/action-wait-for-check@v1.2.0
+        id: server
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          checkName: Server tests
+          ref: ${{ github.event.pull_request.head.sha }}
+          timeoutSeconds: 1800
+          intervalSeconds: 15
+
       - name: Merge (patch & minor, CI green)
-        if: steps.gate.outputs.eligible == 'true' && steps.ci.outputs.conclusion == 'success'
+        if: steps.gate.outputs.eligible == 'true' && steps.ci.outputs.conclusion == 'success' && steps.server.outputs.conclusion == 'success'
         run: gh pr merge --squash --delete-branch "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

@@ -31,3 +31,32 @@ jobs:
 
       - name: Typecheck & build
         run: npm run build
+
+  server:
+    name: Server tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26 # same as the server image
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            packages/core/package-lock.json
+
+      # The server imports core's compiled output, not its TypeScript.
+      - name: Build core
+        working-directory: packages/core
+        run: npm ci --ignore-scripts && npm run build
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Test
+        working-directory: server
+        run: npm test

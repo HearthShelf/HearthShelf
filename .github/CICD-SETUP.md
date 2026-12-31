@@ -57,7 +57,7 @@ like `v1.0.0-rc1` is marked prerelease and does **not** move `:latest`.
 
 ## Dependabot auto-merge behavior
 
-- **Patch + minor** updates: auto-merged (squash) once the **Typecheck & build**
+- **Patch + minor** updates: auto-merged (squash) once the **Typecheck & build** and **Server tests**
   check succeeds on the PR.
 - **Major** updates: a comment is posted and the PR is left for manual review.
 - Updates are grouped (dev deps, prod minor/patch, actions) to reduce PR noise.
