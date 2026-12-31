@@ -38,7 +38,7 @@ RUN npm ci --omit=dev
 # Pull the official ABS image so the aio stage can copy its runtime out of it.
 # Pinned to a version AND its digest, so a moved or replaced tag can never change
 # what ships inside the AIO image. Dependabot (docker ecosystem) proposes bumps.
-FROM ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed AS abs
+FROM ghcr.io/advplyr/audiobookshelf:3.0.1@sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69 AS abs
 
 # glibc and friends for the plugins' programs (server/lib/pluginTool.js), which
 # are prebuilt and cannot run on Alpine's musl. Kept in a folder of their
@@ -150,6 +150,13 @@ COPY --from=glibc /glibc /usr/local/lib/hearthshelf/glibc
 # loads at runtime, copied straight out of the official image.
 COPY --from=abs /app /abs
 COPY --from=abs /usr/local/lib/nusqlite3 /usr/local/lib/nusqlite3
+# ABS 3 will not start without its own web client, even though nginx never sends
+# anyone to it. The client ships prepared for /audiobookshelf; we run ABS at the
+# root (ROUTER_BASE_PATH="" in the entrypoint), so prepare it for that here
+# instead of rewriting its files every time a new container starts.
+RUN ROUTER_BASE_PATH="" node --input-type=module -e "\
+  const m = await import('/abs/client-react/scripts/rewriteBuildBasePath.mjs'); \
+  if (!m.rewriteBuildBasePath('/abs/client-react/.next', m.getConfiguredBasePath())) throw new Error('Base path was not applied');"
 # Preloaded into the ABS process by the entrypoint: lets ABS wait out a lock on
 # its database instead of crashing on SQLITE_BUSY (see the file's header).
 COPY abs-sqlite-busy-timeout.cjs /usr/local/lib/hearthshelf/abs-sqlite-busy-timeout.cjs
@@ -162,6 +169,7 @@ COPY abs-no-duplicate-items.cjs /usr/local/lib/hearthshelf/abs-no-duplicate-item
 ENV ABS_PORT=13378 \
     ABS_CONFIG_PATH=/config \
     ABS_METADATA_PATH=/metadata \
+    REACT_CLIENT_PATH=/abs/client-react \
     NUSQLITE3_DIR=/usr/local/lib/nusqlite3 \
     NUSQLITE3_PATH=/usr/local/lib/nusqlite3/libnusqlite3.so \
     HS_MODE=aio \
