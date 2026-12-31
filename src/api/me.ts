@@ -79,8 +79,10 @@ export async function getItemsInProgress(): Promise<ABSItemsInProgressResponse> 
 export function updateProgress(
   libraryItemId: string,
   body: { isFinished?: boolean; currentTime?: number },
+  episodeId?: string | null,
 ): Promise<void> {
-  return absRequest<void>(`/api/me/progress/${libraryItemId}`, {
+  const path = episodeId ? `${libraryItemId}/${episodeId}` : libraryItemId
+  return absRequest<void>(`/api/me/progress/${path}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
   })

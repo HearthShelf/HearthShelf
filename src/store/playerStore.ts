@@ -4,6 +4,8 @@ import type { ABSChapter, ABSAudioTrack, ABSPlaybackSession } from '@/api/types'
 interface PlayerState {
   sessionId: string | null
   libraryItemId: string | null
+  // Set when a podcast episode is playing.
+  episodeId: string | null
   // The book's library, from the play session (picks its starting speed).
   libraryId: string | null
   title: string | null
@@ -32,7 +34,7 @@ interface PlayerState {
   // show a "Sync issue" pill instead of "Synced".
   syncError: boolean
 
-  openSession: (session: ABSPlaybackSession) => void
+  openSession: (session: ABSPlaybackSession, episodeId?: string) => void
   closeSession: () => void
   setCurrentTime: (time: number) => void
   setDuration: (duration: number) => void
@@ -58,6 +60,7 @@ const UNDO_JUMP_MIN_SEC = 60
 const initialState = {
   sessionId: null,
   libraryItemId: null,
+  episodeId: null,
   libraryId: null,
   title: null,
   author: null,
@@ -80,10 +83,11 @@ const initialState = {
 export const usePlayerStore = create<PlayerState>((set, get) => ({
   ...initialState,
 
-  openSession: (s) =>
+  openSession: (s, episodeId) =>
     set({
       sessionId: s.id,
       libraryItemId: s.libraryItemId,
+      episodeId: episodeId ?? null,
       libraryId: s.libraryId ?? null,
       title: s.displayTitle,
       author: s.displayAuthor,

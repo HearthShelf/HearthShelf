@@ -40,7 +40,7 @@ export function usePlayer() {
   const playEpisode = useCallback(
     async (itemId: string, episodeId: string) => {
       const session = await startPlayEpisode(itemId, episodeId)
-      openSession(session)
+      openSession(session, episodeId)
     },
     [openSession],
   )

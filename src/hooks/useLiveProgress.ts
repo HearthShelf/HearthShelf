@@ -42,7 +42,8 @@ export function useLiveProgress() {
 
       const p = usePlayerStore.getState()
       const data = ev.data
-      if (!p.libraryItemId || !data || data.libraryItemId !== p.libraryItemId || data.episodeId) return
+      if (!p.libraryItemId || !data || data.libraryItemId !== p.libraryItemId) return
+      if ((data.episodeId ?? null) !== p.episodeId) return
       if (ev.sessionId && ev.sessionId === p.sessionId) return
       if (p.isPlaying) return
       const target = data.currentTime

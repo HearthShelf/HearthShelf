@@ -93,12 +93,12 @@ export function useProgress() {
   useEffect(() => {
     if (!sessionId || isPlaying) return
     if (lastSyncAt.current === null) return
-    const itemId = usePlayerStore.getState().libraryItemId
+    const { libraryItemId: itemId, episodeId } = usePlayerStore.getState()
     const done = completion().isFinished
     void syncOnce(sessionId, { settled: true })
       .then(async () => {
         if (done && itemId) {
-          await updateProgress(itemId, { isFinished: true }).catch(() => {})
+          await updateProgress(itemId, { isFinished: true }, episodeId).catch(() => {})
         }
       })
       .then(() => {
