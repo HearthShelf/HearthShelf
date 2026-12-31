@@ -71,7 +71,8 @@ server {
         include /etc/nginx/hsdirect_abs_proxy.conf;
     }
 
-    location = /login    { limit_req zone=hs_login burst=5 nodelay; limit_req_status 429; proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
+    # Page views of /login get the SPA, only sign-ins go to ABS - see default.conf.
+    location = /login    { if ($request_method ~ ^(GET|HEAD)$) { rewrite ^ /index.html last; } limit_req zone=hs_login burst=5 nodelay; limit_req_status 429; proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
     location = /logout   { proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
     location = /status   { proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
     location = /healthcheck { proxy_pass ${ABS_SERVER_URL}; include /etc/nginx/hsdirect_abs_proxy.conf; }
